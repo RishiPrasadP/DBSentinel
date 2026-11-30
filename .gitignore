@@ -1,0 +1,34 @@
+#back-end
+backend/
+
+#front-end
+frontend/src/app
+frontend/src/components
+frontend/src/pages
+frontend/src/styles
+frontend/src/services
+frontend/src/types
+frontend/src/hooks
+frontend/src/context
+
+
+# Dependencies
+node_modules/
+venv/
+.env/
+__pycache__/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Build files
+dist/
+build/
+coverage/
+
+# IDE and OS files
+.DS_Store
+.vscode/
+.idea/
