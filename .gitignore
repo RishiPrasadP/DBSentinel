@@ -1,5 +1,11 @@
 #back-end
-backend/
+backend/tests
+backend/app/core
+backend/app/models
+backend/app/schemas
+backend/app/services
+backend/app/monitoring
+backend/app/realtime
 
 #front-end
 

@@ -1,0 +1,74 @@
+"""
+Database Management Endpoints for DBSentinel API v1.
+Inventory, registration, connection testing via engine adapters, and metadata maintenance.
+"""
+from typing import List, Optional, Dict, Any
+from fastapi import APIRouter, Depends, status
+
+from backend.app.schemas.databases import (
+    DatabaseCreateRequest,
+    DatabaseUpdateRequest,
+    DatabaseResponse,
+    TestConnectionRequest,
+)
+from backend.app.adapters.base import TestConnectionResponse
+from backend.app.services.database_service import database_service
+from backend.app.core.dependencies import get_current_user, require_role
+
+router = APIRouter()
+
+
+@router.get("", response_model=List[DatabaseResponse])
+async def list_databases(
+    engine: Optional[str] = None,
+    status: Optional[str] = None,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    return await database_service.list_databases(engine=engine, status=status)
+
+
+@router.get("/{database_id}", response_model=DatabaseResponse)
+async def get_database(
+    database_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    return await database_service.get_database_by_id(database_id)
+
+
+@router.post("", response_model=DatabaseResponse, status_code=status.HTTP_201_CREATED)
+async def create_database(
+    payload: DatabaseCreateRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
+):
+    return await database_service.create_database(payload)
+
+
+@router.put("/{database_id}", response_model=DatabaseResponse)
+async def update_database(
+    database_id: str,
+    payload: DatabaseUpdateRequest,
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
+):
+    return await database_service.update_database(database_id, payload)
+
+
+@router.delete("/{database_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_database(
+    database_id: str,
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin"])),
+):
+    await database_service.delete_database(database_id)
+    return None
+
+
+@router.post("/test-connection", response_model=TestConnectionResponse)
+async def test_connection(
+    payload: TestConnectionRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """
+    Executes real live connection diagnostics against the target database:
+    DNS resolution, TCP socket reachability, TLS/SSL handshake, authentication,
+    and monitoring privilege validation.
+    """
+    return await database_service.test_database_connection(payload)
