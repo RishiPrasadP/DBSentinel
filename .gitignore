@@ -2,10 +2,8 @@
 backend/
 
 #front-end
-frontend/src/app
-frontend/src/components
-frontend/src/pages
-frontend/src/styles
+
+
 frontend/src/services
 frontend/src/types
 frontend/src/hooks
