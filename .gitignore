@@ -4,10 +4,6 @@ backend/
 #front-end
 
 
-frontend/src/services
-frontend/src/types
-frontend/src/hooks
-frontend/src/context
 
 
 # Dependencies
