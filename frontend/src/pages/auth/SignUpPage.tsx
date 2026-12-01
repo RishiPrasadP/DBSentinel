@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -19,18 +19,23 @@ export const SignUpPage: React.FC = () => {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || submittingRef.current) return;
     setErrorMessage(null);
 
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
+
     // 1. Client validations
-    if (!fullName.trim()) {
-      setErrorMessage('Full name is required.');
+    if (trimmedName.length < 2) {
+      setErrorMessage('Full name must be at least 2 characters.');
       return;
     }
 
-    if (!email.includes('@') || !email.includes('.')) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setErrorMessage('Please provide a valid corporate work email address.');
       return;
     }
@@ -50,28 +55,44 @@ export const SignUpPage: React.FC = () => {
       return;
     }
 
+    submittingRef.current = true;
     setIsLoading(true);
-    const result = await register({
-      fullName,
-      email,
-      organization: organization || undefined,
-      password,
-      confirmPassword,
-      termsAccepted,
-    });
+    try {
+      const result = await register({
+        fullName: trimmedName,
+        email: trimmedEmail,
+        organization: organization.trim() || undefined,
+        password,
+        confirmPassword,
+        termsAccepted,
+      });
 
-    setIsLoading(false);
-    if (result.success) {
-      addToast(
-        'Account Registered Successfully',
-        result.message || 'Please verify your email address to enable all cluster operations.',
-        'success'
-      );
-      // Redirect to email verification notice or dashboard
-      navigate(`/verify-email?email=${encodeURIComponent(email)}`);
-    } else {
-      setErrorMessage(result.message || 'Registration failed. Please check your details.');
-      addToast('Registration Error', result.message || 'Could not complete registration.', 'error');
+      if (result.success) {
+        addToast(
+          'Account Created Successfully',
+          result.message || 'Please sign in with your new credentials.',
+          'success'
+        );
+        navigate('/login', {
+          replace: true,
+          state: { registeredEmail: trimmedEmail.toLowerCase() },
+        });
+      } else {
+        const msg = result.message || 'Registration failed. Please check your details.';
+        setErrorMessage(msg);
+        addToast(
+          result.isNetworkError
+            ? 'Backend Connection Error'
+            : result.status === 409
+            ? 'Account Already Exists'
+            : 'Registration Error',
+          msg,
+          'error'
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+      setIsLoading(false);
     }
   };
 
