@@ -6,7 +6,19 @@ import { ConnectionStackedChart } from '@/components/charts/ConnectionStackedCha
 import { QueryHeatmap } from '@/components/charts/QueryHeatmap';
 import { DatabaseTimeline } from '@/components/charts/DatabaseTimeline';
 import { AddDatabaseWizard } from '@/components/wizards/AddDatabaseWizard';
-import { mockServers, mockAlerts } from '@/services/mock/mockData';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import {
+  EmptyStateCard,
+  ErrorStateBanner,
+  SkeletonCardGrid,
+} from '@/components/ui/EmptyStateCard';
+import { AddServerWizard } from '@/components/wizards/AddServerWizard';
+import {
+  mapServerResponse,
+  mapDatabaseResponse,
+  formatTimestampLabel,
+} from '@/utils/mappers';
+import { ServerNode, DatabaseInstance } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -22,53 +34,14 @@ import {
   Legend,
 } from 'recharts';
 
-const engineData = [
-  { name: 'PostgreSQL', value: 54, count: 99, color: '#3B82F6' },
-  { name: 'MySQL', value: 28, count: 52, color: '#0EA5E9' },
-  { name: 'MongoDB', value: 12, count: 22, color: '#10B981' },
-  { name: 'SQL Server', value: 6, count: 11, color: '#F59E0B' },
-];
-
 const timeRangeOptions = ['15m', '1h', '6h', '24h', '7d'];
 
-const performanceProfiles: Record<string, Array<{ time: string; throughput: number; latency: number; cpu: number; memory: number }>> = {
-  '15m': [
-    { time: '19:15', throughput: 3420, latency: 1.1, cpu: 38, memory: 64 },
-    { time: '19:18', throughput: 3890, latency: 1.3, cpu: 42, memory: 65 },
-    { time: '19:21', throughput: 4120, latency: 1.6, cpu: 46, memory: 66 },
-    { time: '19:24', throughput: 4680, latency: 1.8, cpu: 51, memory: 68 },
-    { time: '19:27', throughput: 4320, latency: 1.4, cpu: 44, memory: 67 },
-    { time: '19:30', throughput: 4890, latency: 1.4, cpu: 43, memory: 68 },
-  ],
-  '1h': [
-    { time: '18:30', throughput: 3100, latency: 1.2, cpu: 35, memory: 62 },
-    { time: '18:45', throughput: 3600, latency: 1.4, cpu: 39, memory: 64 },
-    { time: '19:00', throughput: 4200, latency: 1.7, cpu: 45, memory: 66 },
-    { time: '19:15', throughput: 4700, latency: 1.5, cpu: 43, memory: 67 },
-    { time: '19:30', throughput: 4890, latency: 1.4, cpu: 43, memory: 68 },
-  ],
-  '6h': [
-    { time: '14:00', throughput: 2800, latency: 1.0, cpu: 30, memory: 60 },
-    { time: '16:00', throughput: 3900, latency: 1.5, cpu: 42, memory: 65 },
-    { time: '18:00', throughput: 4800, latency: 1.9, cpu: 52, memory: 70 },
-    { time: '19:30', throughput: 4890, latency: 1.4, cpu: 43, memory: 68 },
-  ],
-  '24h': [
-    { time: '00:00', throughput: 1900, latency: 0.9, cpu: 22, memory: 58 },
-    { time: '06:00', throughput: 2400, latency: 1.1, cpu: 28, memory: 59 },
-    { time: '12:00', throughput: 4900, latency: 1.8, cpu: 54, memory: 69 },
-    { time: '18:00', throughput: 4700, latency: 1.5, cpu: 47, memory: 68 },
-    { time: '19:30', throughput: 4890, latency: 1.4, cpu: 43, memory: 68 },
-  ],
-  '7d': [
-    { time: 'Mon', throughput: 4200, latency: 1.4, cpu: 41, memory: 65 },
-    { time: 'Tue', throughput: 4600, latency: 1.5, cpu: 44, memory: 67 },
-    { time: 'Wed', throughput: 5100, latency: 1.8, cpu: 52, memory: 70 },
-    { time: 'Thu', throughput: 4900, latency: 1.6, cpu: 48, memory: 69 },
-    { time: 'Fri', throughput: 5300, latency: 2.1, cpu: 56, memory: 72 },
-    { time: 'Sat', throughput: 3100, latency: 1.1, cpu: 32, memory: 61 },
-    { time: 'Sun', throughput: 2900, latency: 1.0, cpu: 29, memory: 60 },
-  ],
+const ENGINE_COLORS: Record<string, string> = {
+  PostgreSQL: '#3B82F6',
+  MySQL: '#0EA5E9',
+  MariaDB: '#6366F1',
+  MongoDB: '#10B981',
+  'SQL Server': '#F59E0B',
 };
 
 export const DashboardPage: React.FC = () => {
@@ -77,23 +50,138 @@ export const DashboardPage: React.FC = () => {
   const [selectedRange, setSelectedRange] = useState<string>('1h');
   const [serverSearch, setServerSearch] = useState<string>('');
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState<boolean>(false);
+  const [serverWizardOpen, setServerWizardOpen] = useState<boolean>(false);
 
-  const activePerfData = performanceProfiles[selectedRange] || performanceProfiles['1h'];
+  const [overview, setOverview] = useState<any>(null);
+  const [databases, setDatabases] = useState<DatabaseInstance[]>([]);
+  const [servers, setServers] = useState<ServerNode[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [timeseriesPoints, setTimeseriesPoints] = useState<any[]>([]);
+
+  const fetchDashboardData = React.useCallback(async (range: string, showSpinner = false) => {
+    if (showSpinner) setLoading(true);
+    setError(null);
+    try {
+      const [ovRes, dbRes, srvRes, alertRes, auditRes] = await Promise.all([
+        apiClient.get<any>('/overview'),
+        apiClient.get<any[]>('/databases'),
+        apiClient.get<any[]>('/servers'),
+        apiClient.get<any[]>('/alerts'),
+        apiClient.get<any[]>('/security/audit-logs').catch(() => ({ data: [] })),
+      ]);
+
+      const rawDbs = Array.isArray(dbRes?.data) ? dbRes.data : [];
+      const rawSrvs = Array.isArray(srvRes?.data) ? srvRes.data : [];
+      const mappedDbs = rawDbs.map(mapDatabaseResponse);
+      const mappedSrvs = rawSrvs.map(mapServerResponse);
+
+      setOverview(ovRes?.data || null);
+      setDatabases(mappedDbs);
+      setServers(mappedSrvs);
+      setAlerts(Array.isArray(alertRes?.data) ? alertRes.data : []);
+      setAuditLogs(Array.isArray(auditRes?.data) ? auditRes.data : []);
+
+      // Fetch real timeseries only if a registered target exists
+      const target = mappedDbs[0]
+        ? { id: mappedDbs[0].id, type: 'database' }
+        : mappedSrvs[0]
+        ? { id: mappedSrvs[0].id, type: 'server' }
+        : null;
+
+      if (target) {
+        try {
+          const tsRes = await apiClient.get<any>(
+            `/metrics/timeseries?target_id=${encodeURIComponent(target.id)}&target_type=${target.type}&time_range=${encodeURIComponent(range)}`
+          );
+          setTimeseriesPoints(Array.isArray(tsRes?.data?.points) ? tsRes.data.points : []);
+        } catch {
+          setTimeseriesPoints([]);
+        }
+      } else {
+        setTimeseriesPoints([]);
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.detail : 'Unable to load dashboard workspace.';
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void fetchDashboardData(selectedRange, true);
+  }, [fetchDashboardData, selectedRange]);
 
   const handleRefresh = () => {
     setRefreshing(true);
-    setTimeout(() => {
+    void fetchDashboardData(selectedRange, false).finally(() => {
       setRefreshing(false);
-      addToast('Fleet Telemetry Refreshed', 'Synced latest metrics across 184 database instances.', 'success');
-    }, 600);
+      addToast('Telemetry Synchronized', 'Synced live telemetry for your registered workspace.', 'success');
+    });
   };
 
-  const filteredServers = mockServers.filter((srv) =>
-    srv.hostname.toLowerCase().includes(serverSearch.toLowerCase()) ||
-    srv.ipAddress.toLowerCase().includes(serverSearch.toLowerCase()) ||
-    srv.region.toLowerCase().includes(serverSearch.toLowerCase())
+  const filteredServers = servers.filter(
+    (srv) =>
+      srv.hostname.toLowerCase().includes(serverSearch.toLowerCase()) ||
+      srv.ipAddress.toLowerCase().includes(serverSearch.toLowerCase()) ||
+      srv.region.toLowerCase().includes(serverSearch.toLowerCase())
   );
+
+  const hasInfra = databases.length > 0 || servers.length > 0;
+  const hasTelemetryData = Boolean(overview?.has_data);
+
+  const totalInstances = overview?.total_instances ?? databases.length;
+  const healthyInstances =
+    overview?.healthy_instances ?? databases.filter((d) => d.health === 'healthy').length;
+  const criticalInstances =
+    overview?.critical_instances ?? databases.filter((d) => d.health === 'critical').length;
+  const activeAlertsCount =
+    overview?.active_alerts ?? alerts.filter((a) => (a.status || '').toLowerCase() !== 'resolved').length;
+  const activeConnections = overview?.active_connections ?? null;
+  const avgLatencyMs = overview?.avg_query_latency_ms ?? null;
+  const dbCpuPct = overview?.database_cpu_percent ?? null;
+  const memUsagePct = overview?.memory_usage_percent ?? null;
+  const storageUsagePct = overview?.storage_usage_percent ?? null;
+
+  const engineCounts = databases.reduce<Record<string, number>>((acc, d) => {
+    acc[d.engine] = (acc[d.engine] || 0) + 1;
+    return acc;
+  }, {});
+
+  const engineData = Object.entries(engineCounts).map(([name, count]) => ({
+    name,
+    count,
+    value: databases.length > 0 ? Math.round((count / databases.length) * 100) : 0,
+    color: ENGINE_COLORS[name] || '#64748B',
+  }));
+
+  const perfChartData = timeseriesPoints.map((pt) => ({
+    time: formatTimestampLabel(pt.timestamp),
+    throughput: pt.queries_per_sec ?? 0,
+    latency: pt.latency_ms ?? 0,
+  }));
+
+  const connectionSeries = timeseriesPoints.map((pt) => ({
+    time: formatTimestampLabel(pt.timestamp),
+    successful: pt.active_connections ?? 0,
+    rejected: pt.error_count ?? 0,
+    waitingLocks: 0,
+  }));
+
+  const timelineEvents = auditLogs.slice(0, 8).map((log, idx) => ({
+    id: log.id || `evt-${idx}`,
+    time: formatTimestampLabel(log.timestamp),
+    category: (log.category || 'EVENT').toUpperCase(),
+    title: log.action || log.description || 'Database event',
+    database: log.database_name || log.target_name || 'Workspace',
+    severity: (log.severity || 'low') as 'low' | 'medium' | 'high' | 'critical',
+  }));
+
+  const maxQps = perfChartData.reduce((mx, d) => Math.max(mx, d.throughput), 0);
 
   return (
     <div className="space-y-6">
@@ -102,10 +190,29 @@ export const DashboardPage: React.FC = () => {
         title="Fleet Overview"
         subtitle="Global database cluster telemetry, node availability, and engine distributions"
         badge={
-          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.5)]"></span>
-            Fleet Operational (99.98% HA)
-          </span>
+          hasInfra ? (
+            <span
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ${
+                hasTelemetryData
+                  ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  hasTelemetryData ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                }`}
+              ></span>
+              {hasTelemetryData
+                ? `${totalInstances} DB${totalInstances === 1 ? '' : 's'} • ${servers.length} Server${servers.length === 1 ? '' : 's'}`
+                : 'Monitoring Pending'}
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-theme-card text-theme-muted border border-theme-border text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-slate-400"></span>
+              No Resources Registered
+            </span>
+          )
         }
         actions={
           <div className="flex items-center gap-2">
@@ -123,6 +230,14 @@ export const DashboardPage: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setServerWizardOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-theme-border text-xs font-semibold text-theme-text hover:bg-theme-card transition-all"
+            >
+              <span className="material-symbols-outlined text-[16px]">dns</span>
+              Add Server
+            </button>
+            <button
+              type="button"
               onClick={() => setWizardOpen(true)}
               className="flex items-center gap-2 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs hover:shadow-blue-500/20 transition-all"
             >
@@ -136,129 +251,160 @@ export const DashboardPage: React.FC = () => {
       <AddDatabaseWizard
         isOpen={wizardOpen}
         onClose={() => setWizardOpen(false)}
-        onSuccess={() => {}}
+        onSuccess={() => {
+          void fetchDashboardData(selectedRange, false);
+        }}
       />
+
+      <AddServerWizard
+        isOpen={serverWizardOpen}
+        onClose={() => setServerWizardOpen(false)}
+        onSuccess={() => {
+          void fetchDashboardData(selectedRange, false);
+        }}
+      />
+
+      {error && (
+        <ErrorStateBanner
+          message={error}
+          onRetry={() => {
+            void fetchDashboardData(selectedRange, true);
+          }}
+        />
+      )}
+
+      {loading && <SkeletonCardGrid count={4} />}
+
+      {!loading && !hasInfra && (
+        <EmptyStateCard
+          icon="cloud_queue"
+          title="Your DBSentinel Workspace is Empty"
+          description="Register your first host server or database cluster to begin collecting real-time metrics, latency profiles, and security telemetry."
+          primaryAction={{
+            label: 'Add Database Cluster',
+            icon: 'add_circle',
+            onClick: () => setWizardOpen(true),
+          }}
+          secondaryAction={{
+            label: 'Add Host Server',
+            icon: 'dns',
+            onClick: () => setServerWizardOpen(true),
+          }}
+        />
+      )}
 
       {/* 8 Complete KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* 1. Total Database Instances */}
         <MetricCard
           title="Total DB Instances"
-          value="184"
-          subValue="4 Engines"
-          change="+6 this month"
-          trend="up"
-          comparisonPeriod="vs last month"
+          value={totalInstances}
+          subValue={
+            engineData.length > 0
+              ? `${engineData.length} Engine${engineData.length === 1 ? '' : 's'}`
+              : '0 Engines'
+          }
+          change={hasInfra ? `${servers.length} host server${servers.length === 1 ? '' : 's'}` : 'No databases registered'}
+          trend="neutral"
+          comparisonPeriod="workspace total"
           icon="database"
-          sparklineData={[168, 170, 172, 175, 178, 180, 182, 184]}
-          status="normal"
+          status={totalInstances > 0 ? 'normal' : 'normal'}
           colorScheme="blue"
-          progressPercent={92}
+          progressPercent={totalInstances > 0 ? 100 : 0}
         />
 
-        {/* 2. Healthy Instances */}
         <MetricCard
           title="Healthy Instances"
-          value="179"
-          subValue="97.3% fleet ratio"
-          change="+1 recovered"
-          trend="up"
-          comparisonPeriod="vs yesterday"
+          value={healthyInstances}
+          subValue={
+            totalInstances > 0
+              ? `${Math.round((healthyInstances / totalInstances) * 100)}% fleet ratio`
+              : '0% ratio'
+          }
+          change={totalInstances > 0 ? `${healthyInstances} healthy` : 'No active collectors'}
+          trend="neutral"
+          comparisonPeriod="live check"
           icon="check_circle"
-          sparklineData={[174, 175, 177, 176, 178, 178, 179, 179]}
-          status="optimal"
+          status={healthyInstances > 0 ? 'optimal' : 'normal'}
           colorScheme="green"
-          progressPercent={97.3}
+          progressPercent={totalInstances > 0 ? (healthyInstances / totalInstances) * 100 : 0}
         />
 
-        {/* 3. Critical Instances */}
         <MetricCard
-          title="Critical Instances"
-          value="2"
-          subValue="Requires triage"
-          change="-1 resolved"
-          trend="down"
-          comparisonPeriod="vs 24h ago"
+          title="Critical / Active Alerts"
+          value={activeAlertsCount}
+          subValue={criticalInstances > 0 ? `${criticalInstances} critical DBs` : '0 critical incidents'}
+          change={activeAlertsCount > 0 ? 'Requires triage' : 'No active alerts'}
+          trend={activeAlertsCount > 0 ? 'up' : 'neutral'}
+          comparisonPeriod="open incidents"
           icon="error"
-          sparklineData={[5, 4, 4, 3, 3, 2, 3, 2]}
-          status="critical"
-          colorScheme="red"
-          progressPercent={25}
+          status={activeAlertsCount > 0 || criticalInstances > 0 ? 'critical' : 'optimal'}
+          colorScheme={activeAlertsCount > 0 || criticalInstances > 0 ? 'red' : 'green'}
+          progressPercent={totalInstances > 0 && criticalInstances > 0 ? (criticalInstances / totalInstances) * 100 : 0}
         />
 
-        {/* 4. Active Connections */}
         <MetricCard
           title="Active Connections"
-          value="14,290"
-          subValue="/ 20,000 max"
-          change="+4.2% spike"
-          trend="up"
-          comparisonPeriod="vs last hour"
+          value={activeConnections !== null ? activeConnections.toLocaleString() : '0'}
+          subValue={hasTelemetryData ? 'live sessions' : 'No active telemetry'}
+          change={hasTelemetryData ? 'Collected from targets' : 'Pending collector'}
+          trend="neutral"
+          comparisonPeriod="current snapshot"
           icon="hub"
-          sparklineData={[11200, 12400, 13100, 12800, 13900, 14290]}
-          status="warning"
+          status={hasTelemetryData ? 'normal' : 'normal'}
           colorScheme="amber"
-          progressPercent={71.4}
+          progressPercent={0}
         />
 
-        {/* 5. Average Query Latency */}
         <MetricCard
           title="Avg Query Latency"
-          value="1.42"
-          subValue="ms (P95: 2.8ms)"
-          change="-12% faster"
-          trend="up"
-          comparisonPeriod="vs last 24h"
+          value={avgLatencyMs !== null ? avgLatencyMs.toFixed(2) : '—'}
+          subValue={avgLatencyMs !== null ? 'ms response' : 'No latency samples'}
+          change={hasTelemetryData ? 'Measured SLA' : 'Awaiting metrics'}
+          trend="neutral"
+          comparisonPeriod="latest window"
           icon="speed"
-          sparklineData={[2.1, 1.9, 1.8, 1.6, 1.5, 1.45, 1.42]}
-          status="optimal"
+          status={avgLatencyMs !== null ? 'optimal' : 'normal'}
           colorScheme="blue"
-          progressPercent={14.2}
+          progressPercent={0}
         />
 
-        {/* 6. Database CPU Utilization */}
         <MetricCard
           title="Database CPU"
-          value="42.8%"
-          subValue="Peak: 67.4%"
-          change="+3.1% normal load"
+          value={dbCpuPct !== null ? `${dbCpuPct.toFixed(1)}%` : '—'}
+          subValue={hasTelemetryData ? 'Fleet utilization' : 'No CPU samples'}
+          change={hasTelemetryData ? 'Collector reporting' : 'Pending collector'}
           trend="neutral"
-          comparisonPeriod="vs last 4h"
+          comparisonPeriod="host & DB average"
           icon="memory"
-          sparklineData={[34, 38, 42, 45, 41, 40, 42.8]}
           status="normal"
           colorScheme="purple"
-          progressPercent={42.8}
+          progressPercent={dbCpuPct ?? 0}
         />
 
-        {/* 7. Memory Consumption */}
         <MetricCard
           title="Memory Consumption"
-          value="68.2%"
-          subValue="128.4 GB / 188 GB"
-          change="+1.8% cache fill"
+          value={memUsagePct !== null ? `${memUsagePct.toFixed(1)}%` : '—'}
+          subValue={hasTelemetryData ? 'Allocated RAM' : 'No memory samples'}
+          change={hasTelemetryData ? 'Collector reporting' : 'Pending collector'}
           trend="neutral"
-          comparisonPeriod="vs last 24h"
+          comparisonPeriod="current window"
           icon="memory_alt"
-          sparklineData={[62, 63, 65, 66, 67, 68.2]}
-          status="warning"
+          status={memUsagePct !== null && memUsagePct > 80 ? 'warning' : 'normal'}
           colorScheme="amber"
-          progressPercent={68.2}
+          progressPercent={memUsagePct ?? 0}
         />
 
-        {/* 8. Storage Utilization */}
         <MetricCard
           title="Storage Utilization"
-          value="74.5%"
-          subValue="14.8 TB / 20.0 TB"
-          change="+0.4 TB written"
-          trend="up"
-          comparisonPeriod="vs last 7d"
+          value={storageUsagePct !== null ? `${storageUsagePct.toFixed(1)}%` : '—'}
+          subValue={hasTelemetryData ? 'Disk usage' : 'No storage samples'}
+          change={hasTelemetryData ? 'Collector reporting' : 'Pending collector'}
+          trend="neutral"
+          comparisonPeriod="disk volume"
           icon="hard_drive"
-          sparklineData={[71, 72, 72.8, 73.4, 74.0, 74.5]}
           status="normal"
           colorScheme="blue"
-          progressPercent={74.5}
+          progressPercent={storageUsagePct ?? 0}
         />
       </div>
 
@@ -270,11 +416,13 @@ export const DashboardPage: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-theme-text">
-                  Fleet Throughput & Latency Dynamics
+                  Fleet Throughput &amp; Latency Dynamics
                 </h3>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/10 text-blue-500 border border-blue-500/20">
-                  Live Stream
-                </span>
+                {perfChartData.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                    Live Stream
+                  </span>
+                )}
               </div>
               <p className="text-xs text-theme-muted mt-0.5">
                 Query transactions per second (QPS) and response latency profile
@@ -303,79 +451,103 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="h-64 mt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={activePerfData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="qpsGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#3B82F6" stopOpacity={0.0} />
-                  </linearGradient>
-                  <linearGradient id="latGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="time" stroke={colors.textMuted} fontSize={11} tickLine={false} />
-                <YAxis
-                  yAxisId="left"
-                  stroke={colors.textMuted}
-                  fontSize={11}
-                  tickLine={false}
-                  unit=" qps"
-                />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  stroke={colors.textMuted}
-                  fontSize={11}
-                  tickLine={false}
-                  unit="ms"
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: colors.tooltipBg,
-                    borderColor: colors.tooltipBorder,
-                    borderRadius: '8px',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                    color: colors.textPrimary,
-                    fontSize: '12px',
-                  }}
-                />
-                <Legend
-                  wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }}
-                  iconType="circle"
-                />
-                <Area
-                  yAxisId="left"
-                  type="monotone"
-                  name="Throughput (QPS)"
-                  dataKey="throughput"
-                  stroke="#3B82F6"
-                  strokeWidth={2}
-                  fillOpacity={1}
-                  fill="url(#qpsGrad)"
-                />
-                <Area
-                  yAxisId="right"
-                  type="monotone"
-                  name="Latency (ms)"
-                  dataKey="latency"
-                  stroke="#10B981"
-                  strokeWidth={2}
-                  fillOpacity={1}
-                  fill="url(#latGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {perfChartData.length > 0 ? (
+            <div className="h-64 mt-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={perfChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="qpsGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#3B82F6" stopOpacity={0.0} />
+                    </linearGradient>
+                    <linearGradient id="latGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="time" stroke={colors.textMuted} fontSize={11} tickLine={false} />
+                  <YAxis
+                    yAxisId="left"
+                    stroke={colors.textMuted}
+                    fontSize={11}
+                    tickLine={false}
+                    unit=" qps"
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    stroke={colors.textMuted}
+                    fontSize={11}
+                    tickLine={false}
+                    unit="ms"
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: colors.tooltipBg,
+                      borderColor: colors.tooltipBorder,
+                      borderRadius: '8px',
+                      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                      color: colors.textPrimary,
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Legend
+                    wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }}
+                    iconType="circle"
+                  />
+                  <Area
+                    yAxisId="left"
+                    type="monotone"
+                    name="Throughput (QPS)"
+                    dataKey="throughput"
+                    stroke="#3B82F6"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#qpsGrad)"
+                  />
+                  <Area
+                    yAxisId="right"
+                    type="monotone"
+                    name="Latency (ms)"
+                    dataKey="latency"
+                    stroke="#10B981"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#latGrad)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="py-8">
+              <EmptyStateCard
+                compact
+                icon="monitoring"
+                title="No Throughput & Latency Samples"
+                description={
+                  hasInfra
+                    ? 'Waiting for the monitoring collector to push real telemetry samples.'
+                    : 'Register a database cluster to start capturing throughput and latency profiles.'
+                }
+                primaryAction={
+                  !hasInfra
+                    ? { label: 'Add Database Cluster', icon: 'add_circle', onClick: () => setWizardOpen(true) }
+                    : undefined
+                }
+              />
+            </div>
+          )}
 
           <div className="flex items-center justify-between pt-3 border-t border-theme-border text-xs text-theme-muted">
             <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-              SLA Bound: &lt; 5.0ms (Current 100% compliant)
+              <span className={`w-2 h-2 rounded-full ${perfChartData.length > 0 ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
+              {perfChartData.length > 0
+                ? `${perfChartData.length} real samples in window`
+                : 'No telemetry samples in selected range'}
             </span>
-            <span className="tabular-nums font-mono">Max QPS: 5,420</span>
+            <span className="tabular-nums font-mono">
+              Max QPS: {perfChartData.length > 0 ? maxQps.toLocaleString() : '—'}
+            </span>
           </div>
         </div>
 
@@ -386,67 +558,77 @@ export const DashboardPage: React.FC = () => {
               <h3 className="text-sm font-bold text-theme-text">
                 Database Engine Mix
               </h3>
-              <span className="text-xs text-theme-muted">184 Total</span>
+              <span className="text-xs text-theme-muted">{databases.length} Total</span>
             </div>
             <p className="text-xs text-theme-muted mt-0.5">
-              Multi-engine topology breakdown across fleet
+              Multi-engine topology breakdown across your workspace
             </p>
           </div>
 
-          <div className="h-52 flex items-center justify-center my-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={engineData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={80}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {engineData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} stroke={colors.card} strokeWidth={2} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(value, name) => [`${value}% share`, name]}
-                  contentStyle={{
-                    backgroundColor: colors.tooltipBg,
-                    borderColor: colors.tooltipBorder,
-                    borderRadius: '8px',
-                    color: colors.textPrimary,
-                    fontSize: '12px',
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-theme-border">
-            {engineData.map((item) => (
-              <div key={item.name} className="flex items-center justify-between p-1.5 rounded-lg bg-theme-base border border-theme-border/50 text-xs">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  <span className="text-theme-muted truncate">{item.name}</span>
-                </div>
-                <span className="font-semibold text-theme-text tabular-nums">{item.value}%</span>
+          {engineData.length > 0 ? (
+            <>
+              <div className="h-52 flex items-center justify-center my-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={engineData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={55}
+                      outerRadius={80}
+                      paddingAngle={4}
+                      dataKey="value"
+                    >
+                      {engineData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} stroke={colors.card} strokeWidth={2} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value, name) => [`${value}% share`, name]}
+                      contentStyle={{
+                        backgroundColor: colors.tooltipBg,
+                        borderColor: colors.tooltipBorder,
+                        borderRadius: '8px',
+                        color: colors.textPrimary,
+                        fontSize: '12px',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            ))}
-          </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-3 border-t border-theme-border">
+                {engineData.map((item) => (
+                  <div key={item.name} className="flex items-center justify-between p-1.5 rounded-lg bg-theme-base border border-theme-border/50 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="text-theme-muted truncate">{item.name}</span>
+                    </div>
+                    <span className="font-semibold text-theme-text tabular-nums">{item.value}%</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="py-8">
+              <EmptyStateCard
+                compact
+                icon="pie_chart"
+                title="No Databases Registered"
+                description="Engine distribution will appear once you register database instances."
+              />
+            </div>
+          )}
         </div>
       </div>
 
       {/* Row 3: Connection Trends & Query Heatmap */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Stacked Connection Lifecycle Chart */}
-        <ConnectionStackedChart />
-
-        {/* 24x7 Query Activity Heatmap */}
-        <QueryHeatmap />
+        <ConnectionStackedChart data={connectionSeries} />
+        <QueryHeatmap data={[]} databaseCount={databases.length} />
       </div>
 
       {/* Row 4: Fleet Server Table & Cluster Event Timeline */}
@@ -457,10 +639,10 @@ export const DashboardPage: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-theme-text">
-                  Server Fleet & Node Health
+                  Server Fleet &amp; Node Health
                 </h3>
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                  {filteredServers.length} Active
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                  {filteredServers.length} Registered
                 </span>
               </div>
               <p className="text-xs text-theme-muted mt-0.5">
@@ -483,89 +665,127 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-theme-border text-theme-muted text-[11px] uppercase tracking-wider font-semibold">
-                  <th className="py-2.5 px-3">Hostname / IP</th>
-                  <th className="py-2.5 px-3">Region</th>
-                  <th className="py-2.5 px-3">Agent</th>
-                  <th className="py-2.5 px-3">CPU</th>
-                  <th className="py-2.5 px-3">RAM</th>
-                  <th className="py-2.5 px-3">Databases</th>
-                  <th className="py-2.5 px-3 text-right">Health</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-theme-border/60">
-                {filteredServers.map((srv) => (
-                  <tr key={srv.id} className="hover:bg-theme-base/60 transition-colors group">
-                    <td className="py-3 px-3 font-medium text-theme-text">
-                      <div className="font-semibold">{srv.hostname}</div>
-                      <span className="font-mono text-[11px] text-theme-muted">
-                        {srv.ipAddress}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-theme-muted">{srv.region}</td>
-                    <td className="py-3 px-3">
-                      <span className="flex items-center gap-1.5 text-emerald-500 font-semibold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                        {srv.agentVersion}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="w-24">
-                        <div className="flex justify-between text-[11px] mb-1 font-mono text-theme-text">
-                          <span>{srv.cpuUsagePercent}%</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-theme-base rounded-full overflow-hidden border border-theme-border/40">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              srv.cpuUsagePercent > 80
-                                ? 'bg-rose-500'
-                                : srv.cpuUsagePercent > 60
-                                ? 'bg-amber-500'
-                                : 'bg-blue-500'
-                            }`}
-                            style={{ width: `${srv.cpuUsagePercent}%` }}
-                          />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-theme-muted tabular-nums">
-                      {srv.ramUsagePercent}% ({srv.totalMemoryGb} GB)
-                    </td>
-                    <td className="py-3 px-3 text-theme-text font-semibold">
-                      {srv.databaseCount} instances
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <StatusBadge status={srv.health} />
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          addToast(
-                            `Diagnostics Run: ${srv.hostname}`,
-                            'All metrics healthy, I/O latency < 0.8ms.',
-                            'success'
-                          )
-                        }
-                        className="p-1 rounded text-theme-muted hover:text-blue-500 hover:bg-theme-base border border-transparent hover:border-theme-border transition-all"
-                        title="Run Diagnostics"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">troubleshoot</span>
-                      </button>
-                    </td>
+          {filteredServers.length === 0 ? (
+            <EmptyStateCard
+              compact
+              icon="dns"
+              title={servers.length === 0 ? 'No Servers Registered' : 'No Matching Servers'}
+              description={
+                servers.length === 0
+                  ? 'Add a database host server to track CPU, memory, and agent heartbeats.'
+                  : 'Try clearing the search filter.'
+              }
+              primaryAction={
+                servers.length === 0
+                  ? { label: 'Add Host Server', icon: 'dns', onClick: () => setServerWizardOpen(true) }
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-theme-border text-theme-muted text-[11px] uppercase tracking-wider font-semibold">
+                    <th className="py-2.5 px-3">Hostname / IP</th>
+                    <th className="py-2.5 px-3">Region</th>
+                    <th className="py-2.5 px-3">Agent</th>
+                    <th className="py-2.5 px-3">CPU</th>
+                    <th className="py-2.5 px-3">RAM</th>
+                    <th className="py-2.5 px-3">Databases</th>
+                    <th className="py-2.5 px-3 text-right">Status</th>
+                    <th className="py-2.5 px-3 text-right">Check</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-theme-border/60">
+                  {filteredServers.map((srv) => {
+                    const isMonitored =
+                      srv.agentStatus === 'connected' && srv.cpuUsagePercent !== null;
+                    return (
+                      <tr key={srv.id} className="hover:bg-theme-base/60 transition-colors group">
+                        <td className="py-3 px-3 font-medium text-theme-text">
+                          <div className="font-semibold">{srv.hostname}</div>
+                          <span className="font-mono text-[11px] text-theme-muted">
+                            {srv.ipAddress}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-theme-muted">{srv.region}</td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`flex items-center gap-1.5 font-semibold ${
+                              srv.agentStatus === 'connected' ? 'text-emerald-500' : 'text-amber-500'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                srv.agentStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
+                              }`}
+                            ></span>
+                            {srv.agentVersion || srv.agentStatus}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          {isMonitored && srv.cpuUsagePercent !== null ? (
+                            <div className="w-24">
+                              <div className="flex justify-between text-[11px] mb-1 font-mono text-theme-text">
+                                <span>{srv.cpuUsagePercent.toFixed(1)}%</span>
+                              </div>
+                              <div className="w-full h-1.5 bg-theme-base rounded-full overflow-hidden border border-theme-border/40">
+                                <div
+                                  className={`h-full rounded-full transition-all ${
+                                    srv.cpuUsagePercent > 80
+                                      ? 'bg-rose-500'
+                                      : srv.cpuUsagePercent > 60
+                                      ? 'bg-amber-500'
+                                      : 'bg-blue-500'
+                                  }`}
+                                  style={{ width: `${srv.cpuUsagePercent}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-theme-muted font-mono">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-theme-muted tabular-nums">
+                          {isMonitored && srv.ramUsagePercent !== null
+                            ? `${srv.ramUsagePercent.toFixed(1)}%${srv.totalMemoryGb ? ` (${srv.totalMemoryGb} GB)` : ''}`
+                            : '—'}
+                        </td>
+                        <td className="py-3 px-3 text-theme-text font-semibold">
+                          {srv.databaseCount} {srv.databaseCount === 1 ? 'instance' : 'instances'}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <StatusBadge status={srv.health} />
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              addToast(
+                                `Status: ${srv.hostname}`,
+                                srv.agentStatus === 'connected'
+                                  ? `Collector online (${srv.lastHeartbeat}).`
+                                  : srv.statusMessage || 'Server registered — Collector not connected.',
+                                srv.agentStatus === 'connected' ? 'success' : 'info'
+                              )
+                            }
+                            className="p-1 rounded text-theme-muted hover:text-blue-500 hover:bg-theme-base border border-transparent hover:border-theme-border transition-all"
+                            title="Inspect Collector Status"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">troubleshoot</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Database Timeline Component (1 col) */}
-        <DatabaseTimeline />
+        <DatabaseTimeline events={timelineEvents} />
       </div>
     </div>
   );

@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import { FormSelect } from '@/components/ui';
 
 export const SettingsPage: React.FC = () => {
   const { theme, setTheme } = useTheme();
   const { addToast } = useToast();
+  const { user } = useAuth();
   const [activeSection, setActiveSection] = useState<'general' | 'organization' | 'security' | 'monitoring'>('general');
   const [backendUrl, setBackendUrl] = useState('http://127.0.0.1:8000/api/v1');
+  const [orgName, setOrgName] = useState(user?.organization || '');
   const [timezone, setTimezone] = useState('UTC');
   const [retentionDays, setRetentionDays] = useState('90');
   const [sessionTimeout, setSessionTimeout] = useState('30');
@@ -129,7 +132,9 @@ export const SettingsPage: React.FC = () => {
                 <label className="block font-semibold mb-1 text-theme-text">Organization Name</label>
                 <input
                   type="text"
-                  defaultValue="Enterprise Cloud Operations Ltd"
+                  placeholder="e.g. Acme Data Operations"
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
                   className="w-full max-w-lg p-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
                 />
               </div>

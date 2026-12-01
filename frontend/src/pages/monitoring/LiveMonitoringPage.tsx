@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTelemetry } from '@/hooks/useTelemetry';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { apiClient } from '@/services/api/apiClient';
+import { EmptyStateCard } from '@/components/ui/EmptyStateCard';
 import { ModalLayout, ModalHeader, ModalFooter, FormSelect } from '@/components/ui';
 import {
   ResponsiveContainer,
@@ -40,140 +42,14 @@ interface SlowQueryRecord {
   };
 }
 
-const mockSlowQueryRecords: SlowQueryRecord[] = [
-  {
-    id: '0x8F9A2B3C',
-    pid: 49102,
-    digest: 'SELECT o.*, u.email, SUM(p.amount) FROM orders o JOIN users u ...',
-    rawSql: `SELECT o.*, u.email, SUM(p.amount) 
-FROM orders o 
-JOIN users u ON o.user_id = u.id 
-JOIN payments p ON p.order_id = o.id 
-WHERE o.status = 'COMPLETED' 
-GROUP BY o.customer_id;`,
-    formattedSql: (
-      <>
-        <span className="text-secondary font-bold">SELECT</span> o.*, u.email, SUM(p.amount){' '}
-        <span className="text-secondary font-bold">FROM</span> orders o{' '}
-        <span className="text-secondary font-bold">JOIN</span> users u{' '}
-        <span className="text-secondary font-bold">ON</span> o.user_id = u.id{' '}
-        <span className="text-secondary font-bold">GROUP BY</span> o.customer_id
-      </>
-    ),
-    database: 'customers_master',
-    durationMs: 1420,
-    rowsExamined: '1,842,900',
-    clientIp: '10.142.18.94',
-    lockWaitMs: 312,
-    explainTree: {
-      hashAggregate: '-> HashAggregate (cost=84920.12..85100.44 rows=18400 width=72)',
-      output: 'Output: o.customer_id, count(*), sum(p.amount)',
-      nestedLoop: '-> Nested Loop (cost=4.20..79210.00 rows=1842900 width=58) [High Sequential Scan Cost]',
-      seqScan: '-> Seq Scan on orders o (cost=0.00..41200.00 rows=980000 width=36)',
-      filter: "Filter: (o.status = 'COMPLETED'::order_status)",
-      indexScan: '-> Index Scan using users_pkey on users u (cost=0.42..8.44 rows=1 width=24)',
-      indexCond: 'Index Cond: (u.id = o.user_id)',
-      suggestion: 'Create index on orders(customer_id, status) to eliminate sequential table scan.',
-    },
-  },
-  {
-    id: '0x3E1C7A9F',
-    pid: 51208,
-    digest: 'UPDATE inventory_stocks SET reserved_count = reserved_count + 1 ...',
-    rawSql: `UPDATE inventory_stocks 
-SET reserved_count = reserved_count + 1, updated_at = NOW() 
-WHERE sku = 'SKU-ENT-SERVER-980' AND warehouse_id = 'WH-EAST-01';`,
-    formattedSql: (
-      <>
-        <span className="text-secondary font-bold">UPDATE</span> inventory_stocks{' '}
-        <span className="text-secondary font-bold">SET</span> reserved_count = reserved_count + 1{' '}
-        <span className="text-secondary font-bold">WHERE</span> sku = 'SKU-ENT-SERVER-980'
-      </>
-    ),
-    database: 'global_inventory_catalog',
-    durationMs: 4820,
-    rowsExamined: '42,000',
-    clientIp: '10.142.22.104',
-    lockWaitMs: 4210,
-    explainTree: {
-      hashAggregate: '-> Update on inventory_stocks (cost=0.42..8.45 rows=1 width=128)',
-      output: 'Rows Affected: 1',
-      nestedLoop: '-> Exclusive Lock Contention on row key (sku, warehouse_id)',
-      seqScan: '-> Lock Wait timeout approaching threshold (4.21s)',
-      filter: 'Key: (sku=SKU-ENT-SERVER-980)',
-      indexScan: '-> Index Scan using idx_inventory_sku_wh',
-      indexCond: 'Lock held by PID 48992 (transaction in progress)',
-      suggestion: 'Commit or rollback blocking transaction #9401 in order_processing_engine.',
-    },
-  },
-  {
-    id: '0x99A410ED',
-    pid: 62014,
-    digest: 'SELECT pid, query, wait_event FROM pg_stat_activity WHERE state ...',
-    rawSql: `SELECT pid, usename, client_addr, state, now() - query_start AS duration 
-FROM pg_catalog.pg_stat_activity 
-WHERE state != 'idle';`,
-    formattedSql: (
-      <>
-        <span className="text-secondary font-bold">SELECT</span> pid, query, wait_event{' '}
-        <span className="text-secondary font-bold">FROM</span> pg_stat_activity{' '}
-        <span className="text-secondary font-bold">WHERE</span> state &lt;&gt; 'idle'
-      </>
-    ),
-    database: 'customer_billing_db',
-    durationMs: 820,
-    rowsExamined: '124',
-    clientIp: '10.142.18.12',
-    lockWaitMs: 14,
-    explainTree: {
-      hashAggregate: '-> Function Scan on pg_stat_activity (cost=0.00..12.50 rows=100 width=180)',
-      output: 'Direct memory buffer inspection',
-      nestedLoop: '-> Normal internal system view aggregation',
-      seqScan: '-> Memory scan across active backend connection slots',
-      filter: "state != 'idle'",
-      indexScan: '-> Builtin C-function pg_stat_get_activity()',
-      indexCond: 'Internal catalog',
-      suggestion: 'Routine administrative inspection. No optimization required.',
-    },
-  },
-  {
-    id: '0x7B29F411',
-    pid: 38190,
-    digest: 'SELECT * FROM audit_security_trail WHERE event_timestamp >= ...',
-    rawSql: `SELECT * FROM audit_security_trail 
-WHERE event_timestamp >= NOW() - INTERVAL '7 days' 
-ORDER BY severity DESC;`,
-    formattedSql: (
-      <>
-        <span className="text-secondary font-bold">SELECT</span> *{' '}
-        <span className="text-secondary font-bold">FROM</span> audit_security_trail{' '}
-        <span className="text-secondary font-bold">WHERE</span> event_timestamp &gt;= NOW() - INTERVAL '7 days'
-      </>
-    ),
-    database: 'sentinel_audit_store',
-    durationMs: 5410,
-    rowsExamined: '3,480,200',
-    clientIp: '10.142.20.12',
-    lockWaitMs: 89,
-    explainTree: {
-      hashAggregate: '-> Sort (cost=142000.00..143500.00 rows=3480200 width=210)',
-      output: 'Sorted by severity DESC, event_timestamp DESC',
-      nestedLoop: '-> High Disk Spill in work_mem (spilled 142MB to disk)',
-      seqScan: '-> Seq Scan on audit_security_trail',
-      filter: "event_timestamp >= (now() - '7 days'::interval)",
-      indexScan: '-> No suitable composite index on (event_timestamp, severity)',
-      indexCond: 'Full partition scan required',
-      suggestion: 'Add BRIN or B-tree index on audit_security_trail (event_timestamp, severity).',
-    },
-  },
-];
-
 export const LiveMonitoringPage: React.FC = () => {
   const { colors } = useTheme();
   const { addToast } = useToast();
   const {
     points,
     current,
+    hasData,
+    isLoading,
     isStreaming,
     toggleStream,
     refreshInterval,
@@ -185,21 +61,38 @@ export const LiveMonitoringPage: React.FC = () => {
     timeRange,
     setTimeRange,
     forceRefresh,
-  } = useTelemetry(1);
+  } = useTelemetry(5);
 
+  const [registeredServers, setRegisteredServers] = useState<any[]>([]);
+  const [registeredDatabases, setRegisteredDatabases] = useState<any[]>([]);
+  const [slowQueries] = useState<SlowQueryRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [durationFilter, setDurationFilter] = useState<'all' | '500' | '1000' | '5000'>('all');
   const [selectedRecord, setSelectedRecord] = useState<SlowQueryRecord | null>(null);
   const [explainModalOpen, setExplainModalOpen] = useState(false);
   const [snapshotBanner, setSnapshotBanner] = useState(false);
 
+  useEffect(() => {
+    Promise.all([
+      apiClient.get<any[]>('/servers').catch(() => ({ data: [] })),
+      apiClient.get<any[]>('/databases').catch(() => ({ data: [] })),
+    ]).then(([srvRes, dbRes]) => {
+      setRegisteredServers(Array.isArray(srvRes?.data) ? srvRes.data : []);
+      setRegisteredDatabases(Array.isArray(dbRes?.data) ? dbRes.data : []);
+    });
+  }, []);
+
   const handleSnapshot = () => {
+    if (!current) {
+      addToast('No Telemetry Stream', 'No live telemetry frame is available to snapshot yet.', 'info');
+      return;
+    }
     setSnapshotBanner(true);
-    addToast('Telemetry Snapshot Captured', 'Saved 10-second high frequency metrics burst to trace log.', 'success');
+    addToast('Telemetry Snapshot Captured', 'Saved latest telemetry frame to trace log.', 'success');
     setTimeout(() => setSnapshotBanner(false), 2500);
   };
 
-  const filteredQueries = mockSlowQueryRecords.filter((sq) => {
+  const filteredQueries = slowQueries.filter((sq) => {
     const matchesSearch =
       searchQuery.trim() === '' ||
       sq.digest.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -313,10 +206,11 @@ export const LiveMonitoringPage: React.FC = () => {
               value={selectedServer}
               onChange={setSelectedServer}
               options={[
-                { value: 'All Servers (48)', label: 'All Servers (48)' },
-                { value: 'prod-aurora-primary-01', label: 'prod-aurora-primary-01' },
-                { value: 'prod-pg-us-east-cluster', label: 'prod-pg-us-east-cluster' },
-                { value: 'edge-redis-stream-09', label: 'edge-redis-stream-09' },
+                { value: 'All Servers', label: `All Servers (${registeredServers.length})` },
+                ...registeredServers.map((s) => ({
+                  value: s.id,
+                  label: s.hostname,
+                })),
               ]}
             />
           </div>
@@ -325,14 +219,15 @@ export const LiveMonitoringPage: React.FC = () => {
           <div className="w-44">
             <FormSelect
               compact
-              ariaLabel="Database Engine"
+              ariaLabel="Database Selector"
               value={selectedEngine}
               onChange={setSelectedEngine}
               options={[
-                { value: 'All Engines', label: 'All Engines' },
-                { value: 'PostgreSQL 16.2', label: 'PostgreSQL 16.2' },
-                { value: 'MySQL 8.4 Enterprise', label: 'MySQL 8.4 Enterprise' },
-                { value: 'MongoDB Sharded', label: 'MongoDB Sharded' },
+                { value: 'All Databases', label: `All Databases (${registeredDatabases.length})` },
+                ...registeredDatabases.map((d) => ({
+                  value: d.id,
+                  label: `${d.name} (${d.engine})`,
+                })),
               ]}
             />
           </div>
@@ -367,7 +262,7 @@ export const LiveMonitoringPage: React.FC = () => {
       </div>
 
       {/* Snapshot Notification Toast */}
-      {snapshotBanner && (
+      {snapshotBanner && current && (
         <div className="p-3 bg-emerald-500/12 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-300 text-xs flex items-center justify-between animate-fade-in">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-emerald-500">check_circle</span>
@@ -375,7 +270,7 @@ export const LiveMonitoringPage: React.FC = () => {
               <strong>Telemetry Snapshot Recorded:</strong> System telemetry frame saved at {current.time} (Active connections: {current.activeConnections}, Latency: {current.p95Latency}ms).
             </span>
           </div>
-          <span className="text-[10px] font-mono font-semibold">SNAPSHOT_UUID_098F</span>
+          <span className="text-[10px] font-mono font-semibold">LIVE_SNAPSHOT</span>
         </div>
       )}
 
@@ -392,21 +287,20 @@ export const LiveMonitoringPage: React.FC = () => {
           <div className="mt-2">
             <div className="flex items-baseline gap-1.5">
               <span className="font-metric-display text-2xl text-primary font-bold leading-none tabular-nums">
-                {current.activeConnections.toLocaleString()}
+                {current ? current.activeConnections.toLocaleString() : '0'}
               </span>
-              <span className="font-body-sm text-xs text-outline tabular-nums">/ 2,000</span>
             </div>
             <div className="w-full bg-surface-container-low h-1.5 rounded-full mt-2.5 overflow-hidden">
               <div
                 className="bg-secondary h-full rounded-full transition-all duration-300"
-                style={{ width: `${(current.activeConnections / 2000) * 100}%` }}
+                style={{ width: current ? `${Math.min(100, (current.activeConnections / 2000) * 100)}%` : '0%' }}
               />
             </div>
           </div>
           <div className="flex items-center justify-between mt-3 pt-2 border-t border-outline-variant/20 font-label-xs text-[11px]">
-            <span className="text-outline">Pool Utilization</span>
+            <span className="text-outline">Status</span>
             <span className="text-secondary font-semibold tabular-nums">
-              {((current.activeConnections / 2000) * 100).toFixed(1)}%
+              {current ? 'Streaming' : 'No Telemetry'}
             </span>
           </div>
         </div>
@@ -422,42 +316,48 @@ export const LiveMonitoringPage: React.FC = () => {
           <div className="mt-2">
             <div className="flex items-baseline gap-1.5">
               <span className="font-metric-display text-2xl text-primary font-bold leading-none tabular-nums">
-                {current.p95Latency}
+                {current ? current.p95Latency : '—'}
               </span>
-              <span className="font-body-sm text-xs text-outline">ms</span>
+              {current && <span className="font-body-sm text-xs text-outline">ms</span>}
             </div>
-            <div className="flex items-center gap-1 mt-2 font-label-xs text-[11px] text-healthy">
-              <span className="material-symbols-outlined text-[14px]">trending_down</span>
-              <span className="font-semibold">-14% vs 1h baseline</span>
+            <div className="flex items-center gap-1 mt-2 font-label-xs text-[11px] text-on-surface-variant">
+              <span>{current ? 'Live window latency' : 'Awaiting metrics'}</span>
             </div>
           </div>
           <div className="flex items-center justify-between mt-3 pt-2 border-t border-outline-variant/20 font-label-xs text-[11px]">
             <span className="text-outline">P99 Percentile</span>
-            <span className="text-on-surface font-semibold tabular-nums">{current.p99Latency} ms</span>
+            <span className="text-on-surface font-semibold tabular-nums">
+              {current ? `${current.p99Latency} ms` : '—'}
+            </span>
           </div>
         </div>
 
-        {/* Buffer Cache Hit */}
+        {/* Buffer Cache Hit / CPU */}
         <div className="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="font-label-md text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
-              Buffer Cache Hit
+              CPU Utilization
             </span>
             <span className="material-symbols-outlined text-healthy text-[20px]">memory</span>
           </div>
           <div className="mt-2">
             <div className="flex items-baseline gap-1.5">
               <span className="font-metric-display text-2xl text-primary font-bold leading-none tabular-nums">
-                99.4%
+                {current ? `${(current.userCpu + current.systemCpu).toFixed(1)}%` : '—'}
               </span>
             </div>
             <div className="w-full bg-surface-container-low h-1.5 rounded-full mt-2.5 overflow-hidden">
-              <div className="bg-healthy h-full rounded-full" style={{ width: '99.4%' }} />
+              <div
+                className="bg-healthy h-full rounded-full"
+                style={{ width: `${Math.min(100, current ? current.userCpu + current.systemCpu : 0)}%` }}
+              />
             </div>
           </div>
           <div className="flex items-center justify-between mt-3 pt-2 border-t border-outline-variant/20 font-label-xs text-[11px]">
-            <span className="text-outline">Cache Health</span>
-            <span className="text-healthy font-semibold">Optimal</span>
+            <span className="text-outline">RAM Usage</span>
+            <span className="text-on-surface font-semibold">
+              {current ? `${current.ramUsage}%` : '—'}
+            </span>
           </div>
         </div>
 
@@ -465,51 +365,52 @@ export const LiveMonitoringPage: React.FC = () => {
         <div className="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="font-label-md text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
-              Disk I/O Activity
+              Throughput (QPS)
             </span>
             <span className="material-symbols-outlined text-secondary text-[20px]">speed</span>
           </div>
           <div className="mt-2">
             <div className="flex items-baseline gap-1.5">
               <span className="font-metric-display text-2xl text-primary font-bold leading-none tabular-nums">
-                {(current.iops / 1000).toFixed(1)}k
+                {current ? current.qps.toLocaleString() : '—'}
               </span>
-              <span className="font-body-sm text-xs text-outline">IOPS</span>
+              {current && <span className="font-body-sm text-xs text-outline">QPS</span>}
             </div>
             <div className="flex items-center gap-1 mt-2 font-label-xs text-[11px] text-on-surface-variant">
-              <span className="material-symbols-outlined text-[14px] text-secondary">sync</span>
-              <span>Sync queue: 0 pending</span>
+              <span>{current ? 'Collector stream active' : 'No samples'}</span>
             </div>
           </div>
           <div className="flex items-center justify-between mt-3 pt-2 border-t border-outline-variant/20 font-label-xs text-[11px]">
-            <span className="text-outline">Max Provisioned</span>
-            <span className="text-on-surface font-semibold">64,000 IOPS</span>
+            <span className="text-outline">Errors</span>
+            <span className="text-on-surface font-semibold">{current ? current.iops : '—'}</span>
           </div>
         </div>
 
-        {/* Network Throughput */}
+        {/* Network / Status */}
         <div className="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="font-label-md text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
-              Network Throughput
+              Monitored Targets
             </span>
             <span className="material-symbols-outlined text-secondary text-[20px]">swap_vert</span>
           </div>
           <div className="mt-2">
             <div className="flex items-baseline gap-1.5">
               <span className="font-metric-display text-2xl text-primary font-bold leading-none tabular-nums">
-                1.34
+                {registeredDatabases.length + registeredServers.length}
               </span>
-              <span className="font-body-sm text-xs text-outline">Gbps</span>
+              <span className="font-body-sm text-xs text-outline">total</span>
             </div>
             <div className="flex items-center justify-between font-label-xs text-[10px] text-outline mt-2.5">
-              <span className="tabular-nums">In: {current.networkInMbps} MB/s</span>
-              <span className="tabular-nums">Out: {current.networkOutMbps} MB/s</span>
+              <span className="tabular-nums">DBs: {registeredDatabases.length}</span>
+              <span className="tabular-nums">Servers: {registeredServers.length}</span>
             </div>
           </div>
           <div className="flex items-center justify-between mt-3 pt-2 border-t border-outline-variant/20 font-label-xs text-[11px]">
-            <span className="text-outline">Interface</span>
-            <span className="text-on-surface font-semibold font-code-inline text-[10px]">eth0-10G</span>
+            <span className="text-outline">Data State</span>
+            <span className="text-on-surface font-semibold font-code-inline text-[10px]">
+              {hasData ? 'LIVE' : 'PENDING'}
+            </span>
           </div>
         </div>
       </div>
@@ -543,58 +444,69 @@ export const LiveMonitoringPage: React.FC = () => {
               </span>
               <span className="flex items-center gap-1.5 text-warning font-semibold">
                 <span className="w-2.5 h-0.5 bg-warning"></span>
-                RAM ({current.ramUsage}%)
+                RAM ({current ? `${current.ramUsage}%` : '—'})
               </span>
             </div>
           </div>
 
-          <div className="h-60 mt-3">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={points}>
-                <XAxis dataKey="time" stroke={colors.textMuted} fontSize={10} />
-                <YAxis stroke={colors.textMuted} fontSize={10} domain={[0, 100]} unit="%" />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: colors.tooltipBg,
-                    borderColor: colors.tooltipBorder,
-                    borderRadius: '8px',
-                    color: colors.textPrimary,
-                    fontSize: '12px',
-                  }}
-                />
-                <ReferenceLine
-                  y={85}
-                  stroke="#DC2626"
-                  strokeDasharray="3 3"
-                  label={{ value: 'Alert Ceiling (85%)', fill: '#DC2626', fontSize: 10, position: 'insideTopRight' }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="userCpu"
-                  stroke="#2563EB"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="systemCpu"
-                  stroke="#94A3B8"
-                  strokeWidth={1.5}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="ramUsage"
-                  stroke="#D97706"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {hasData && points.length > 0 ? (
+            <div className="h-60 mt-3">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={points}>
+                  <XAxis dataKey="time" stroke={colors.textMuted} fontSize={10} />
+                  <YAxis stroke={colors.textMuted} fontSize={10} domain={[0, 100]} unit="%" />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: colors.tooltipBg,
+                      borderColor: colors.tooltipBorder,
+                      borderRadius: '8px',
+                      color: colors.textPrimary,
+                      fontSize: '12px',
+                    }}
+                  />
+                  <ReferenceLine
+                    y={85}
+                    stroke="#DC2626"
+                    strokeDasharray="3 3"
+                    label={{ value: 'Alert Ceiling (85%)', fill: '#DC2626', fontSize: 10, position: 'insideTopRight' }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="userCpu"
+                    stroke="#2563EB"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="systemCpu"
+                    stroke="#94A3B8"
+                    strokeWidth={1.5}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="ramUsage"
+                    stroke="#D97706"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="py-10">
+              <EmptyStateCard
+                compact
+                icon="monitoring"
+                title={isLoading ? 'Loading Telemetry Stream...' : 'No CPU & Memory Telemetry Yet'}
+                description="Register a server or database and stream metrics to visualize CPU & RAM utilization curves."
+              />
+            </div>
+          )}
         </div>
 
         {/* Chart 2: Client Connections & Thread Pool Area */}
@@ -616,63 +528,68 @@ export const LiveMonitoringPage: React.FC = () => {
             <div className="flex items-center gap-3 font-label-xs text-xs">
               <span className="flex items-center gap-1.5 text-secondary font-semibold">
                 <span className="w-2.5 h-2 rounded bg-secondary/30 border border-secondary"></span>
-                Active ({current.activeConnections})
+                Active ({current ? current.activeConnections : 0})
               </span>
               <span className="flex items-center gap-1.5 text-error font-semibold">
                 <span className="w-2 h-2 rounded-full bg-error"></span>
-                Idle-in-Tx ({current.idleInTx})
+                Idle-in-Tx ({current ? current.idleInTx : 0})
               </span>
             </div>
           </div>
 
-          <div className="h-60 mt-3">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={points}>
-                <defs>
-                  <linearGradient id="connFillGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#2563EB" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="time" stroke={colors.textMuted} fontSize={10} />
-                <YAxis stroke={colors.textMuted} fontSize={10} domain={[0, 2200]} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: colors.tooltipBg,
-                    borderColor: colors.tooltipBorder,
-                    borderRadius: '8px',
-                    color: colors.textPrimary,
-                    fontSize: '12px',
-                  }}
-                />
-                <ReferenceLine
-                  y={2000}
-                  stroke="#DC2626"
-                  strokeDasharray="4 4"
-                  label={{ value: 'Pool Capacity (2,000)', fill: '#DC2626', fontSize: 10, position: 'top' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="activeConnections"
-                  stroke="#2563EB"
-                  strokeWidth={2}
-                  fill="url(#connFillGrad)"
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="idleInTx"
-                  stroke="#DC2626"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {hasData && points.length > 0 ? (
+            <div className="h-60 mt-3">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={points}>
+                  <defs>
+                    <linearGradient id="connFillGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2563EB" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#2563EB" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="time" stroke={colors.textMuted} fontSize={10} />
+                  <YAxis stroke={colors.textMuted} fontSize={10} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: colors.tooltipBg,
+                      borderColor: colors.tooltipBorder,
+                      borderRadius: '8px',
+                      color: colors.textPrimary,
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="activeConnections"
+                    stroke="#2563EB"
+                    strokeWidth={2}
+                    fill="url(#connFillGrad)"
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="idleInTx"
+                    stroke="#DC2626"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="py-10">
+              <EmptyStateCard
+                compact
+                icon="groups"
+                title="No Connection Stream Samples"
+                description="Active connection counts will plot automatically once real metrics are ingested."
+              />
+            </div>
+          )}
         </div>
 
-        {/* Chart 3: Disk Storage & Tablespace Growth (Gauge Meters matching Stitch design) */}
+        {/* Chart 3: Disk Storage & Tablespace Growth */}
         <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col justify-between">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
             <div className="flex items-center gap-2">
@@ -684,106 +601,19 @@ export const LiveMonitoringPage: React.FC = () => {
                   Disk Storage &amp; Tablespace Growth
                 </h2>
                 <p className="font-label-xs text-xs text-on-surface-variant">
-                  Volume saturation and write-ahead log flush throughput
+                  Volume saturation reported by connected host collectors
                 </p>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded bg-surface-container text-primary font-label-xs text-xs font-semibold">
-              NVMe Gen4 • 1,500 GB
-            </span>
           </div>
 
-          {/* 3 Circular Radial Gauges from Stitch HTML */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 py-3">
-            {/* Gauge 1: /data */}
-            <div className="flex flex-col items-center p-3 bg-surface-container-low rounded-xl">
-              <div className="relative w-24 h-24 flex items-center justify-center">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-surface-variant/40"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3.5"
-                  />
-                  <path
-                    className="text-secondary"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeDasharray="74, 100"
-                    strokeLinecap="round"
-                    strokeWidth="3.5"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center justify-center text-center">
-                  <span className="font-title-sm text-sm text-primary font-bold leading-tight">74%</span>
-                  <span className="font-label-xs text-[10px] text-on-surface-variant">Used</span>
-                </div>
-              </div>
-              <span className="font-title-sm text-xs text-on-surface font-semibold mt-2">/data (pgdata)</span>
-              <span className="font-label-xs text-[10px] text-outline font-mono">842 GB / 1.1 TB</span>
-            </div>
-
-            {/* Gauge 2: /wal */}
-            <div className="flex flex-col items-center p-3 bg-surface-container-low rounded-xl">
-              <div className="relative w-24 h-24 flex items-center justify-center">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-surface-variant/40"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3.5"
-                  />
-                  <path
-                    className="text-healthy"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeDasharray="38, 100"
-                    strokeLinecap="round"
-                    strokeWidth="3.5"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center justify-center text-center">
-                  <span className="font-title-sm text-sm text-primary font-bold leading-tight">38%</span>
-                  <span className="font-label-xs text-[10px] text-on-surface-variant">Optimal</span>
-                </div>
-              </div>
-              <span className="font-title-sm text-xs text-on-surface font-semibold mt-2">/wal (write-ahead)</span>
-              <span className="font-label-xs text-[10px] text-outline font-mono">76 GB / 200 GB</span>
-            </div>
-
-            {/* Gauge 3: /backups */}
-            <div className="flex flex-col items-center p-3 bg-surface-container-low rounded-xl">
-              <div className="relative w-24 h-24 flex items-center justify-center">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-surface-variant/40"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3.5"
-                  />
-                  <path
-                    className="text-warning"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeDasharray="89, 100"
-                    strokeLinecap="round"
-                    strokeWidth="3.5"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center justify-center text-center">
-                  <span className="font-title-sm text-sm text-warning font-bold leading-tight">89%</span>
-                  <span className="font-label-xs text-[10px] text-on-surface-variant">Prune Soon</span>
-                </div>
-              </div>
-              <span className="font-title-sm text-xs text-on-surface font-semibold mt-2">/backups (snapshot)</span>
-              <span className="font-label-xs text-[10px] text-outline font-mono">178 GB / 200 GB</span>
-            </div>
+          <div className="py-10">
+            <EmptyStateCard
+              compact
+              icon="hard_drive"
+              title="No Storage Partition Telemetry"
+              description="Disk volume percentages will display here when host agents report storage metrics."
+            />
           </div>
         </div>
 
@@ -799,7 +629,7 @@ export const LiveMonitoringPage: React.FC = () => {
                   Query Throughput &amp; Latency
                 </h2>
                 <p className="font-label-xs text-xs text-on-surface-variant">
-                  Real-time QPS ({current.qps.toLocaleString()} QPS) vs P95/P99 latency distribution
+                  Real-time QPS ({current ? `${current.qps.toLocaleString()} QPS` : '—'}) vs P95/P99 latency distribution
                 </p>
               </div>
             </div>
@@ -810,33 +640,44 @@ export const LiveMonitoringPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-0.5 bg-secondary"></span>
-                <span className="text-on-surface font-semibold">P95 ({current.p95Latency}ms)</span>
+                <span className="text-on-surface font-semibold">P95 ({current ? `${current.p95Latency}ms` : '—'})</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-0.5 bg-error"></span>
-                <span className="text-on-surface font-semibold">P99 ({current.p99Latency}ms)</span>
+                <span className="text-on-surface font-semibold">P99 ({current ? `${current.p99Latency}ms` : '—'})</span>
               </div>
             </div>
           </div>
 
-          <div className="h-60 mt-3">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={points.slice(-14)}>
-                <XAxis dataKey="time" stroke={colors.textMuted} fontSize={10} />
-                <YAxis stroke={colors.textMuted} fontSize={10} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: colors.tooltipBg,
-                    borderColor: colors.tooltipBorder,
-                    borderRadius: '8px',
-                    color: colors.textPrimary,
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="qps" fill="#d3e4fe" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {hasData && points.length > 0 ? (
+            <div className="h-60 mt-3">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={points.slice(-14)}>
+                  <XAxis dataKey="time" stroke={colors.textMuted} fontSize={10} />
+                  <YAxis stroke={colors.textMuted} fontSize={10} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: colors.tooltipBg,
+                      borderColor: colors.tooltipBorder,
+                      borderRadius: '8px',
+                      color: colors.textPrimary,
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="qps" fill="#d3e4fe" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="py-10">
+              <EmptyStateCard
+                compact
+                icon="stacked_bar_chart"
+                title="No QPS Throughput Samples"
+                description="Query throughput bars will appear here as live database metrics arrive."
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -949,7 +790,19 @@ export const LiveMonitoringPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-container">
-              {filteredQueries.map((q) => (
+              {filteredQueries.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-6">
+                    <EmptyStateCard
+                      compact
+                      icon="find_in_page"
+                      title="No Slow Queries Captured"
+                      description="Slow query traces will appear here when monitored databases report queries exceeding the latency budget."
+                    />
+                  </td>
+                </tr>
+              ) : (
+                filteredQueries.map((q) => (
                 <tr
                   key={q.id}
                   className="hover:bg-surface-container-low/60 transition-colors"
@@ -1002,7 +855,8 @@ export const LiveMonitoringPage: React.FC = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

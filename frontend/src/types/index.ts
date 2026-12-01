@@ -1,10 +1,10 @@
 // Core TypeScript definitions for DBSentinel
 
-export type Environment = 'Production (US-East)' | 'Staging (EU-Central)' | 'DR-Cluster (AP-South)';
+export type Environment = string;
 
 export type DatabaseEngine = 'PostgreSQL' | 'MySQL' | 'MariaDB' | 'MongoDB' | 'SQL Server';
 
-export type NodeHealth = 'healthy' | 'warning' | 'critical' | 'offline';
+export type NodeHealth = 'healthy' | 'warning' | 'critical' | 'offline' | 'pending';
 
 export type AlertSeverity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -80,38 +80,62 @@ export interface TelemetryPoint {
 
 export interface ServerNode {
   id: string;
+  displayName?: string | null;
   hostname: string;
   ipAddress: string;
   os: string;
+  osType?: string | null;
+  osVersion?: string | null;
   region: string;
   environment: string;
-  agentStatus: 'connected' | 'disconnected' | 'syncing' | 'pending';
-  agentVersion: string;
-  lastHeartbeat: string;
-  cpuCores: number;
-  totalMemoryGb: number;
+  agentStatus: 'connected' | 'disconnected' | 'syncing' | 'pending' | 'CONNECTED' | 'DISCONNECTED' | 'PENDING';
+  collectorConnected?: boolean;
+  isStale?: boolean;
+  statusMessage?: string | null;
+  agentVersion: string | null;
+  lastHeartbeat: string | null;
+  cpuCores: number | null;
+  totalMemoryGb: number | null;
+  diskTotalGb?: number | null;
+  diskUsedGb?: number | null;
   databaseCount: number;
   health: NodeHealth;
-  cpuUsagePercent: number;
-  ramUsagePercent: number;
-  diskUsagePercent: number;
+  cpuUsagePercent: number | null;
+  ramUsagePercent: number | null;
+  diskUsagePercent: number | null;
+  description?: string | null;
+  tags?: string[];
+  accessMethod?: string;
 }
 
 export interface DatabaseInstance {
   id: string;
   name: string;
+  displayName?: string | null;
   engine: DatabaseEngine;
   version: string;
-  serverHostname: string;
-  serverId: string;
+  host?: string;
+  port?: number;
+  databaseName?: string;
+  username?: string;
+  serverHostname: string | null;
+  serverId: string | null;
   environment: string;
+  monitoringStatus?: string;
+  statusMessage?: string | null;
+  isStale?: boolean;
   health: NodeHealth;
-  sizeGb: number;
-  activeConnections: number;
-  maxConnections: number;
-  bufferHitRatio: number;
-  replicationLagMs: number;
-  lastMonitored: string;
+  sizeGb: number | null;
+  activeConnections: number | null;
+  maxConnections: number | null;
+  bufferHitRatio: number | null;
+  replicationLagMs: number | null;
+  qps?: number | null;
+  p95LatencyMs?: number | null;
+  collectionIntervalSeconds?: number;
+  lastMonitored: string | null;
+  description?: string | null;
+  tags?: string[];
 }
 
 export interface AlertItem {

@@ -1,91 +1,102 @@
 import { useState, useEffect, useCallback } from 'react';
 import { TelemetryPoint } from '@/types';
-import { generateInitialTelemetry } from '@/services/mock/mockData';
+import { apiClient, ApiError } from '@/services/api/apiClient';
 
-export function useTelemetry(initialIntervalSeconds: number = 1) {
-  const [points, setPoints] = useState<TelemetryPoint[]>(() => generateInitialTelemetry(20));
+export function useTelemetry(initialIntervalSeconds: number = 5) {
+  const [points, setPoints] = useState<TelemetryPoint[]>([]);
   const [isStreaming, setIsStreaming] = useState<boolean>(true);
   const [refreshInterval, setRefreshInterval] = useState<number>(initialIntervalSeconds);
-  const [selectedServer, setSelectedServer] = useState<string>('All Servers (48)');
+  const [selectedServer, setSelectedServer] = useState<string>('All Servers');
   const [selectedEngine, setSelectedEngine] = useState<string>('All Engines');
-  const [timeRange, setTimeRange] = useState<string>('Real-Time (5m)');
-  const [lastUpdated, setLastUpdated] = useState<string>('Just now');
+  const [timeRange, setTimeRange] = useState<string>('1h');
+  const [lastUpdated, setLastUpdated] = useState<string>('Never');
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isStale, setIsStale] = useState<boolean>(false);
 
-  const addTelemetryPoint = useCallback(() => {
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString('en-US', {
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+  const fetchTelemetry = useCallback(async () => {
+    try {
+      const rangeParam =
+        timeRange === 'Real-Time (5m)' ? '15m' : timeRange;
+      const targetParam =
+        selectedServer && !selectedServer.startsWith('All') ? selectedServer : 'fleet';
+      const targetType = targetParam === 'fleet' ? 'database' : 'server';
 
-    setPoints((prev) => {
-      const last = prev[prev.length - 1];
-      const deltaSin = Math.sin(Date.now() / 6000);
-      const deltaCos = Math.cos(Date.now() / 8000);
+      const res = await apiClient.get<any>(
+        `/metrics/timeseries?target_id=${encodeURIComponent(targetParam)}&target_type=${targetType}&time_range=${encodeURIComponent(rangeParam)}`
+      );
+      const rawPoints: any[] = res.data?.points || [];
+      const mapped: TelemetryPoint[] = rawPoints.map((p) => {
+        const dt = p.timestamp ? new Date(p.timestamp) : new Date();
+        return {
+          time: dt.toLocaleTimeString('en-US', {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+          userCpu: p.cpu_percent ?? 0,
+          systemCpu: 0,
+          ramUsage: p.memory_percent ?? 0,
+          activeConnections: p.active_connections ?? 0,
+          idleConnections: 0,
+          idleInTx: 0,
+          maxPool: 0,
+          qps: p.qps ?? 0,
+          p95Latency: p.latency_ms ?? 0,
+          p99Latency: 0,
+          diskUsedGb: 0,
+          diskTotalGb: 0,
+          iops: 0,
+          networkInMbps: 0,
+          networkOutMbps: 0,
+        };
+      });
 
-      const newPoint: TelemetryPoint = {
-        time: timeStr,
-        userCpu: Math.max(10, Math.min(95, Math.round(last.userCpu + (deltaSin * 3) + (Math.random() * 4 - 2)))),
-        systemCpu: Math.max(5, Math.min(40, Math.round(last.systemCpu + (deltaCos * 2) + (Math.random() * 2 - 1)))),
-        ramUsage: Math.max(30, Math.min(98, Math.round(last.ramUsage + (Math.random() * 1.5 - 0.7)))),
-        activeConnections: Math.max(600, Math.min(1950, Math.round(last.activeConnections + (Math.random() * 30 - 15)))),
-        idleConnections: Math.round(410 + deltaCos * 40),
-        idleInTx: Math.max(10, Math.round(32 + Math.random() * 10)),
-        maxPool: 2000,
-        qps: Math.max(5000, Math.round(last.qps + (deltaSin * 800) + (Math.random() * 300 - 150))),
-        p95Latency: +Math.max(0.4, +(last.p95Latency + (Math.random() * 0.16 - 0.08))).toFixed(2),
-        p99Latency: +Math.max(1.2, +(last.p99Latency + (Math.random() * 0.3 - 0.15))).toFixed(2),
-        diskUsedGb: +(last.diskUsedGb + 0.02).toFixed(1),
-        diskTotalGb: 1500,
-        iops: Math.round(28400 + deltaSin * 3200 + (Math.random() * 1000 - 500)),
-        networkInMbps: Math.round(420 + deltaSin * 40 + (Math.random() * 20 - 10)),
-        networkOutMbps: Math.round(910 + deltaSin * 80 + (Math.random() * 40 - 20)),
-      };
+      setPoints(mapped);
+      setIsStale(Boolean(res.data?.is_stale));
+      setLastUpdated(
+        res.data?.last_collected_at
+          ? new Date(res.data.last_collected_at).toLocaleTimeString()
+          : 'No metrics yet'
+      );
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.detail
+          : 'Unable to fetch telemetry from backend.'
+      );
+      setIsStale(true);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [timeRange, selectedServer]);
 
-      // Keep fixed rolling window of 25 points
-      const updated = [...prev.slice(1), newPoint];
-      return updated;
-    });
-
-    setLastUpdated(now.toLocaleTimeString());
-  }, []);
+  useEffect(() => {
+    fetchTelemetry();
+  }, [fetchTelemetry]);
 
   useEffect(() => {
     if (!isStreaming) return;
-
     const timer = setInterval(() => {
-      addTelemetryPoint();
+      fetchTelemetry();
     }, refreshInterval * 1000);
-
     return () => clearInterval(timer);
-  }, [isStreaming, refreshInterval, addTelemetryPoint]);
+  }, [isStreaming, refreshInterval, fetchTelemetry]);
 
   const toggleStream = () => setIsStreaming((prev) => !prev);
 
-  const current = points[points.length - 1] || {
-    time: '--',
-    userCpu: 42,
-    systemCpu: 14,
-    ramUsage: 71,
-    activeConnections: 1420,
-    idleConnections: 420,
-    idleInTx: 34,
-    maxPool: 2000,
-    qps: 15200,
-    p95Latency: 1.48,
-    p99Latency: 3.92,
-    diskUsedGb: 844.2,
-    diskTotalGb: 1500,
-    iops: 29100,
-    networkInMbps: 435,
-    networkOutMbps: 924,
-  };
+  const current: TelemetryPoint | null =
+    points.length > 0 ? points[points.length - 1] : null;
 
   return {
     points,
     current,
+    hasData: points.length > 0,
+    isLoading,
+    error,
+    isStale,
     isStreaming,
     toggleStream,
     refreshInterval,
@@ -97,6 +108,6 @@ export function useTelemetry(initialIntervalSeconds: number = 1) {
     timeRange,
     setTimeRange,
     lastUpdated,
-    forceRefresh: addTelemetryPoint,
+    forceRefresh: fetchTelemetry,
   };
 }

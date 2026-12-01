@@ -15,7 +15,7 @@ export const navSections: NavSection[] = [
     items: [
       { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: 'dashboard' },
       { id: 'live-monitoring', label: 'Live Monitoring', path: '/live-monitoring', icon: 'monitoring' },
-      { id: 'alerts-center', label: 'Alerts Center', path: '/alerts-center', icon: 'notifications_active', badge: 3 },
+      { id: 'alerts-center', label: 'Alerts Center', path: '/alerts-center', icon: 'notifications_active' },
     ],
   },
   {
@@ -46,7 +46,7 @@ export const navSections: NavSection[] = [
     title: 'SYSTEM',
     items: [
       { id: 'platform-users', label: 'Platform Users', path: '/platform-users', icon: 'manage_accounts' },
-      { id: 'notifications', label: 'Notifications', path: '/notifications', icon: 'notifications', badge: 5 },
+      { id: 'notifications', label: 'Notifications', path: '/notifications', icon: 'notifications' },
       { id: 'settings', label: 'Settings', path: '/settings', icon: 'settings' },
       { id: 'my-profile', label: 'My Profile', path: '/my-profile', icon: 'account_circle' },
     ],
@@ -193,17 +193,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </nav>
         </div>
 
-        {/* Footer Cluster IOPS status */}
+        {/* Footer Telemetry Mesh Status */}
         <div className="p-3 border-t border-theme-border flex items-center justify-between text-theme-muted flex-shrink-0 bg-theme-sidebar/80">
           {!collapsed ? (
             <>
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.6)]"></span>
+                <span className="w-2 h-2 rounded-full bg-blue-500"></span>
                 <div className="flex flex-col">
                   <span className="text-[11px] text-theme-text font-medium tabular-nums">
-                    Cluster IOPS: 98.4k
+                    DBSentinel Engine
                   </span>
-                  <span className="text-[9px] text-theme-muted">Fleet Sync: Healthy</span>
+                  <span className="text-[9px] text-theme-muted">Telemetry Mesh Ready</span>
                 </div>
               </div>
               <span className="material-symbols-outlined text-[16px] text-blue-500">
@@ -213,7 +213,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           ) : (
             <span
               className="material-symbols-outlined text-[18px] text-blue-500 mx-auto"
-              title="Cluster IOPS: 98.4k (Healthy)"
+              title="DBSentinel Telemetry Mesh Ready"
             >
               speed
             </span>
