@@ -111,7 +111,7 @@ export const ProfilePage: React.FC = () => {
             </h4>
 
             {passwordSuccess && (
-              <div className="p-2.5 bg-emerald-50 text-emerald-800 rounded-lg text-xs mb-3 border border-emerald-200">
+              <div className="p-2.5 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 rounded-lg text-xs mb-3 border border-emerald-500/30">
                 Password successfully updated and audited.
               </div>
             )}
@@ -188,7 +188,7 @@ export const ProfilePage: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-on-surface">{sess.device}</span>
                       {sess.current && (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
                           Current Device
                         </span>
                       )}

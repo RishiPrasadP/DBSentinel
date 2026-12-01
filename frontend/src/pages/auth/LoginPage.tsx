@@ -77,7 +77,7 @@ export const LoginPage: React.FC = () => {
       {/* Right Login Form Panel with Glassmorphism */}
       <div className="lg:w-7/12 flex items-center justify-center p-6 lg:p-12">
         <div className="w-full max-w-md my-auto">
-          <div className="bg-theme-card/90 backdrop-blur-xl border border-theme-border rounded-2xl p-8 lg:p-10 shadow-card hover:border-theme-border/80 transition-all">
+          <div className="glass-panel rounded-2xl p-8 lg:p-10 transition-all">
             <div>
               <h2 className="text-xl lg:text-2xl font-bold text-theme-text tracking-tight">
                 Sign in to Console
@@ -110,7 +110,7 @@ export const LoginPage: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="operator@sentinel.internal"
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-theme-input-bg border border-theme-input-border text-theme-text placeholder:text-theme-muted/75 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                   />
                 </div>
               </div>
@@ -136,7 +136,7 @@ export const LoginPage: React.FC = () => {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-9 pr-10 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
+                    className="w-full pl-9 pr-10 py-2.5 rounded-xl bg-theme-input-bg border border-theme-input-border text-theme-text placeholder:text-theme-muted/75 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                   />
                   <button
                     type="button"

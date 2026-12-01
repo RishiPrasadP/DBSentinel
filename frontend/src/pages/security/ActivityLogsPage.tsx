@@ -124,10 +124,10 @@ export const ActivityLogsPage: React.FC = () => {
                   </td>
                   <td className="py-3 px-4 text-right">
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         log.result === 'SUCCESS'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-red-50 text-red-700'
+                          ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-400'
                       }`}
                     >
                       {log.result}

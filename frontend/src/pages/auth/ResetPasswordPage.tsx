@@ -69,7 +69,7 @@ export const ResetPasswordPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="bg-theme-card/90 backdrop-blur-xl border border-theme-border rounded-2xl p-7 lg:p-9 shadow-card">
+        <div className="glass-panel rounded-2xl p-7 lg:p-9">
           {errorMessage && (
             <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2">
               <span className="material-symbols-outlined text-[18px]">error</span>
@@ -89,7 +89,7 @@ export const ResetPasswordPage: React.FC = () => {
                   placeholder="Paste rst_... token here"
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors font-mono"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder:text-theme-muted/75 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all font-mono"
                 />
               </div>
             )}
@@ -108,7 +108,7 @@ export const ResetPasswordPage: React.FC = () => {
                   placeholder="Minimum 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-9 pr-10 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
+                  className="w-full pl-9 pr-10 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder:text-theme-muted/75 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                 />
                 <button
                   type="button"
@@ -137,7 +137,7 @@ export const ResetPasswordPage: React.FC = () => {
                   placeholder="Confirm new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
+                  className="w-full pl-9 pr-3.5 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder:text-theme-muted/75 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                 />
               </div>
             </div>

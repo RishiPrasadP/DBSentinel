@@ -4,6 +4,14 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { mockDatabaseUsers } from '@/services/mock/mockData';
 import { DatabaseUser } from '@/types';
 import { useToast } from '@/context/ToastContext';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  ConfirmationDialog,
+  FormField,
+  FormSelect,
+} from '@/components/ui';
 
 export const DatabaseUsersPage: React.FC = () => {
   const { addToast } = useToast();
@@ -59,23 +67,26 @@ export const DatabaseUsersPage: React.FC = () => {
         title="Database Users &amp; Access Control"
         subtitle="Manage internal accounts inside monitored PostgreSQL, MySQL, MongoDB, and SQL Server databases"
         badge={
-          <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
+          <span className="px-2.5 py-0.5 rounded-full bg-blue-500/12 border border-blue-500/25 text-blue-700 dark:text-blue-400 text-xs font-semibold">
             Monitored Database Users (Internal Engine)
           </span>
         }
         actions={
           <div className="flex items-center gap-2">
-            <select
-              aria-label="Filter by Database"
-              value={selectedDb}
-              onChange={(e) => setSelectedDb(e.target.value)}
-              className="bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-1.5 text-xs text-on-surface"
-            >
-              <option value="All">All Monitored Databases</option>
-              <option value="customer_billing_db">customer_billing_db</option>
-              <option value="global_inventory_catalog">global_inventory_catalog</option>
-              <option value="order_processing_engine">order_processing_engine</option>
-            </select>
+            <div className="w-52">
+              <FormSelect
+                compact
+                ariaLabel="Filter by Database"
+                value={selectedDb}
+                onChange={setSelectedDb}
+                options={[
+                  { value: 'All', label: 'All Monitored Databases' },
+                  { value: 'customer_billing_db', label: 'customer_billing_db' },
+                  { value: 'global_inventory_catalog', label: 'global_inventory_catalog' },
+                  { value: 'order_processing_engine', label: 'order_processing_engine' },
+                ]}
+              />
+            </div>
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
@@ -158,10 +169,10 @@ export const DatabaseUsersPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => toggleUserLock(user.id)}
-                        className={`px-2 py-1 rounded font-semibold text-[11px] transition-colors ${
+                        className={`px-2 py-1 rounded font-semibold text-[11px] transition-colors border ${
                           user.status === 'locked'
-                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'bg-red-50 text-red-700 hover:bg-red-100'
+                            ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20'
+                            : 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20'
                         }`}
                       >
                         {user.status === 'locked' ? 'Unlock' : 'Lock'}
@@ -176,109 +187,95 @@ export const DatabaseUsersPage: React.FC = () => {
       </div>
 
       {/* Create Database User Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xl p-6 text-xs">
-            <h3 className="font-headline-md text-base font-bold text-on-surface mb-1">
-              Create Database Engine User
-            </h3>
-            <p className="text-on-surface-variant mb-4">
-              Provision an internal role inside the selected monitored database cluster.
-            </p>
-
-            <form onSubmit={handleCreateUser} className="space-y-3">
-              <div>
-                <label className="block font-semibold mb-1">Database Username</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. app_reporting_svc"
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1">Target Database</label>
-                <select
-                  aria-label="Target Database"
-                  value={newTargetDb}
-                  onChange={(e) => setNewTargetDb(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40"
-                >
-                  <option value="customer_billing_db">customer_billing_db (PostgreSQL)</option>
-                  <option value="global_inventory_catalog">global_inventory_catalog (MySQL)</option>
-                  <option value="order_processing_engine">order_processing_engine (PostgreSQL)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1">Assigned Role</label>
-                <select
-                  aria-label="Assigned Role"
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/40"
-                >
-                  <option value="db_datareader">db_datareader (SELECT only)</option>
-                  <option value="db_datawriter">db_datawriter (SELECT, INSERT, UPDATE)</option>
-                  <option value="pg_monitor">pg_monitor (Statistics read-only)</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+      <ModalLayout
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        maxWidthClass="max-w-md"
+        ariaLabel="Create Database Engine User"
+      >
+        <ModalHeader
+          title="Create Database Engine User"
+          subtitle="Provision an internal role inside the selected monitored database cluster"
+          icon="person_add"
+          onClose={() => setShowCreateModal(false)}
+        />
+        <form onSubmit={handleCreateUser} className="flex flex-col flex-1 min-h-0">
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+            <FormField
+              label="Database Username"
+              required
+              mono
+              placeholder="e.g. app_reporting_svc"
+              value={newUsername}
+              onChange={(e) => setNewUsername(e.target.value)}
+            />
+            <FormSelect
+              label="Target Database"
+              value={newTargetDb}
+              onChange={setNewTargetDb}
+              options={[
+                { value: 'customer_billing_db', label: 'customer_billing_db (PostgreSQL)' },
+                { value: 'global_inventory_catalog', label: 'global_inventory_catalog (MySQL)' },
+                { value: 'order_processing_engine', label: 'order_processing_engine (PostgreSQL)' },
+              ]}
+            />
+            <FormSelect
+              label="Assigned Role"
+              value={newRole}
+              onChange={setNewRole}
+              options={[
+                { value: 'db_datareader', label: 'db_datareader (SELECT only)' },
+                { value: 'db_datawriter', label: 'db_datawriter (SELECT, INSERT, UPDATE)' },
+                { value: 'pg_monitor', label: 'pg_monitor (Statistics read-only)' },
+              ]}
+            />
+          </div>
+          <ModalFooter
+            rightContent={
+              <>
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-3.5 py-1.5 rounded-lg border border-outline-variant/50 font-semibold"
+                  className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-secondary text-on-secondary font-semibold shadow-xs hover:bg-secondary-container"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"
                 >
                   Execute CREATE USER
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+              </>
+            }
+          />
+        </form>
+      </ModalLayout>
 
       {/* Reset Password Modal */}
-      {showResetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xl p-6 text-xs">
-            <h3 className="font-headline-md text-base font-bold text-on-surface mb-2">
-              Rotate Password for {showResetModal.username}
-            </h3>
-            <p className="text-on-surface-variant mb-4">
-              A cryptographically random SCRAM-SHA-256 secret will be generated and dispatched securely to your vault.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowResetModal(null)}
-                className="px-3 py-1.5 rounded-lg border border-outline-variant/50 font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  addToast('Password Rotated', `Generated high-entropy credentials for ${showResetModal.username} and stored in vault.`, 'success');
-                  setShowResetModal(null);
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold text-xs shadow-xs hover:bg-blue-700 transition-colors"
-              >
-                Confirm Rotation
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmationDialog
+        isOpen={Boolean(showResetModal)}
+        onClose={() => setShowResetModal(null)}
+        onConfirm={() => {
+          if (showResetModal) {
+            addToast(
+              'Password Rotated',
+              `Generated high-entropy credentials for ${showResetModal.username} and stored in vault.`,
+              'success'
+            );
+          }
+          setShowResetModal(null);
+        }}
+        title={`Rotate Password for ${showResetModal?.username || ''}`}
+        subtitle="Vault Credential Rotation"
+        variant="warning"
+        confirmLabel="Confirm Rotation"
+        description={
+          <span>
+            A cryptographically random SCRAM-SHA-256 secret will be generated and dispatched securely to your vault. Active service connections using the old credential will need to refresh.
+          </span>
+        }
+      />
     </div>
   );
 };

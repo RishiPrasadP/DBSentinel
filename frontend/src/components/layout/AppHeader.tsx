@@ -4,6 +4,7 @@ import { Environment } from '@/types';
 import { useTheme, ThemeMode } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+import { FormSelect } from '@/components/ui';
 
 interface AppHeaderProps {
   collapsed?: boolean;
@@ -77,7 +78,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   return (
     <header
       className={`fixed top-0 right-0 h-16 bg-theme-sidebar border-b border-theme-border z-30 px-4 lg:px-6 flex items-center justify-between shadow-xs transition-all duration-300 ${
-        collapsed ? 'left-[72px]' : 'left-0 lg:left-[260px]'
+        collapsed ? 'left-0 lg:left-[72px]' : 'left-0 lg:left-[260px]'
       }`}
     >
       {/* Left section: Mobile menu + Env selector + Search */}
@@ -93,23 +94,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </button>
 
         {/* Environment Selector */}
-        <div className="relative flex items-center">
-          <select
-            aria-label="Select Environment"
+        <div className="w-44 sm:w-48 flex-shrink-0">
+          <FormSelect
+            compact
+            ariaLabel="Select Environment"
             value={selectedEnv}
-            onChange={(e) => {
-              onSelectEnv(e.target.value as Environment);
-              addToast('Environment Changed', `Switched context to ${e.target.value}`, 'info');
+            onChange={(val) => {
+              onSelectEnv(val as Environment);
+              addToast('Environment Changed', `Switched context to ${val}`, 'info');
             }}
-            className="bg-theme-subtle border border-theme-border rounded-lg pl-3 pr-8 py-1.5 font-semibold text-xs text-theme-text focus:outline-none focus:border-blue-500 cursor-pointer appearance-none shadow-xs"
-          >
-            <option value="Production (US-East)">Production (US-East)</option>
-            <option value="Staging (EU-Central)">Staging (EU-Central)</option>
-            <option value="DR-Cluster (AP-South)">DR-Cluster (AP-South)</option>
-          </select>
-          <span className="material-symbols-outlined text-theme-muted pointer-events-none absolute right-2 text-[18px]">
-            expand_more
-          </span>
+            options={[
+              { value: 'Production (US-East)', label: 'Production (US-East)' },
+              { value: 'Staging (EU-Central)', label: 'Staging (EU-Central)' },
+              { value: 'DR-Cluster (AP-South)', label: 'DR-Cluster (AP-South)' },
+            ]}
+          />
         </div>
 
         {/* Global Search Bar with ⌘K badge */}

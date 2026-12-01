@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { mockSchemaChanges } from '@/services/mock/mockData';
 import { SchemaChangeEvent } from '@/types';
+import { ModalLayout, ModalHeader, ModalFooter } from '@/components/ui';
 
 export const SchemaChangesPage: React.FC = () => {
   const [selectedChange, setSelectedChange] = useState<SchemaChangeEvent | null>(null);
@@ -49,12 +50,12 @@ export const SchemaChangesPage: React.FC = () => {
                   <td className="py-3 px-4 text-outline">{change.actor}</td>
                   <td className="py-3 px-4">
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         change.riskLevel === 'high'
-                          ? 'bg-red-50 text-red-700'
+                          ? 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-400'
                           : change.riskLevel === 'medium'
-                          ? 'bg-amber-50 text-amber-700'
-                          : 'bg-emerald-50 text-emerald-700'
+                          ? 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-400'
+                          : 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
                       {change.riskLevel.toUpperCase()}
@@ -76,54 +77,55 @@ export const SchemaChangesPage: React.FC = () => {
       </div>
 
       {/* DDL Diff Modal */}
-      {selectedChange && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="w-full max-w-2xl bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xl p-6">
-            <div className="flex items-center justify-between pb-3 border-b border-outline-variant/30">
-              <h3 className="font-headline-md text-base font-bold text-on-surface">
-                Schema DDL Diff: {selectedChange.objectName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSelectedChange(null)}
-                className="w-7 h-7 rounded hover:bg-surface-container text-outline flex items-center justify-center"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
+      <ModalLayout
+        isOpen={Boolean(selectedChange)}
+        onClose={() => setSelectedChange(null)}
+        maxWidthClass="max-w-2xl"
+        ariaLabel="Schema DDL Diff"
+      >
+        <ModalHeader
+          title={`Schema DDL Diff: ${selectedChange?.objectName || ''}`}
+          subtitle={
+            selectedChange
+              ? `${selectedChange.database} • Author: ${selectedChange.actor}`
+              : ''
+          }
+          icon="schema"
+          onClose={() => setSelectedChange(null)}
+        />
+        {selectedChange && (
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto text-xs">
+            <div>
+              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1.5">
+                New DDL Applied
+              </span>
+              <pre className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 font-mono text-xs rounded-xl overflow-x-auto leading-relaxed">
+                {selectedChange.ddlAfter}
+              </pre>
             </div>
 
-            <div className="mt-4 space-y-3">
-              <div>
-                <span className="font-label-md text-xs font-semibold text-outline uppercase block mb-1">
-                  New DDL Applied
-                </span>
-                <pre className="p-3 bg-emerald-50/50 border border-emerald-200 text-emerald-900 font-mono text-xs rounded-lg overflow-x-auto">
-                  {selectedChange.ddlAfter}
-                </pre>
-              </div>
-
-              <div>
-                <span className="font-label-md text-xs font-semibold text-outline uppercase block mb-1">
-                  Previous Definition
-                </span>
-                <pre className="p-3 bg-surface-container-low border border-outline-variant/30 text-outline font-mono text-xs rounded-lg overflow-x-auto">
-                  {selectedChange.ddlBefore}
-                </pre>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedChange(null)}
-                className="px-4 py-1.5 rounded-lg border border-outline-variant/50 text-xs font-semibold"
-              >
-                Close
-              </button>
+            <div>
+              <span className="text-[11px] font-bold text-theme-muted uppercase tracking-wider block mb-1.5">
+                Previous Definition
+              </span>
+              <pre className="p-3.5 bg-theme-base border border-theme-border text-theme-muted font-mono text-xs rounded-xl overflow-x-auto leading-relaxed">
+                {selectedChange.ddlBefore}
+              </pre>
             </div>
           </div>
-        </div>
-      )}
+        )}
+        <ModalFooter
+          rightContent={
+            <button
+              type="button"
+              onClick={() => setSelectedChange(null)}
+              className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text"
+            >
+              Close
+            </button>
+          }
+        />
+      </ModalLayout>
     </div>
   );
 };

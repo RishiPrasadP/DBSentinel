@@ -49,7 +49,7 @@ export const ForgotPasswordPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="bg-theme-card/90 backdrop-blur-xl border border-theme-border rounded-2xl p-7 lg:p-9 shadow-card">
+        <div className="glass-panel rounded-2xl p-7 lg:p-9">
           {!submitted ? (
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
@@ -66,7 +66,7 @@ export const ForgotPasswordPage: React.FC = () => {
                     placeholder="operator@sentinel.internal"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-lg bg-theme-base border border-theme-border text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-theme-input-bg border border-theme-input-border text-theme-text placeholder:text-theme-muted/75 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                   />
                 </div>
               </div>

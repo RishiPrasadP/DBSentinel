@@ -56,7 +56,7 @@ export const VerifyEmailPage: React.FC = () => {
           <span className="text-lg font-bold text-theme-text">DBSentinel</span>
         </Link>
 
-        <div className="bg-theme-card/90 backdrop-blur-xl border border-theme-border rounded-2xl p-8 lg:p-10 shadow-card">
+        <div className="glass-panel rounded-2xl p-8 lg:p-10">
           {status === 'verifying' && (
             <div className="py-6 space-y-4">
               <div className="w-14 h-14 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-500 flex items-center justify-center mx-auto animate-spin">

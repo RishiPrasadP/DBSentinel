@@ -4,6 +4,13 @@ import { mockDatabases, mockServers } from '@/services/mock/mockData';
 import { DatabaseInstance } from '@/types';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { MetricCard } from '@/components/common/MetricCard';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  ConfirmationDialog,
+  FormField,
+} from '@/components/ui';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -505,90 +512,73 @@ export const DatabaseDetailsPage: React.FC = () => {
       </div>
 
       {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in select-none">
-          <div className="bg-theme-card border border-rose-500/30 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-rose-500">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
-                <span className="material-symbols-outlined text-[24px]">warning</span>
-              </div>
-              <div>
-                <h3 className="font-bold text-sm text-theme-text">Remove Database Instance</h3>
-                <span className="text-xs text-theme-muted">Destructive Action</span>
-              </div>
-            </div>
-
-            <p className="text-xs text-theme-muted leading-relaxed">
-              Are you sure you want to stop telemetry monitoring for <strong className="text-theme-text">{db.name}</strong>? Historical metrics will be detached and stored according to your cold retention policy.
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(false)}
-                className="px-3.5 py-1.5 rounded-lg border border-theme-border text-xs font-semibold text-theme-muted hover:text-theme-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shadow-xs"
-              >
-                Confirm Removal
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmationDialog
+        isOpen={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDelete}
+        title="Remove Database Instance"
+        subtitle="Destructive Action"
+        variant="danger"
+        confirmLabel="Confirm Removal"
+        description={
+          <span>
+            Are you sure you want to stop telemetry monitoring for{' '}
+            <strong className="text-theme-text">{db.name}</strong>? Historical metrics will be detached and stored according to your cold retention policy.
+          </span>
+        }
+      />
 
       {/* Edit Config Modal */}
-      {showEditModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in select-none">
-          <div className="bg-theme-card border border-theme-border rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <h3 className="font-bold text-sm text-theme-text">Edit Database Configuration</h3>
-            <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-theme-text mb-1">Display Alias</label>
-                <input
-                  type="text"
-                  required
-                  value={editDisplayName}
-                  onChange={(e) => setEditDisplayName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-theme-text mb-1">Max Connection Pool Capacity</label>
-                <input
-                  type="number"
-                  required
-                  value={editMaxConnections}
-                  onChange={(e) => setEditMaxConnections(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
+      <ModalLayout
+        isOpen={showEditModal}
+        onClose={() => setShowEditModal(false)}
+        maxWidthClass="max-w-md"
+        ariaLabel="Edit Database Configuration"
+      >
+        <ModalHeader
+          title="Edit Database Configuration"
+          subtitle={db.name}
+          icon="tune"
+          onClose={() => setShowEditModal(false)}
+        />
+        <form onSubmit={handleSaveEdit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+            <FormField
+              label="Display Alias"
+              required
+              value={editDisplayName}
+              onChange={(e) => setEditDisplayName(e.target.value)}
+            />
+            <FormField
+              label="Max Connection Pool Capacity"
+              required
+              type="number"
+              mono
+              value={editMaxConnections}
+              onChange={(e) => setEditMaxConnections(Number(e.target.value))}
+            />
+          </div>
+          <ModalFooter
+            rightContent={
+              <>
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}
-                  className="px-3.5 py-1.5 rounded-lg border border-theme-border text-xs font-semibold text-theme-muted"
+                  className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"
                 >
                   Save Changes
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+              </>
+            }
+          />
+        </form>
+      </ModalLayout>
     </div>
   );
 };

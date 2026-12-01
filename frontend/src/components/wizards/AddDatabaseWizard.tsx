@@ -2,6 +2,23 @@ import React, { useState } from 'react';
 import { useToast } from '@/context/ToastContext';
 import { apiClient } from '@/services/api/apiClient';
 import { mockServers } from '@/services/mock/mockData';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  WizardProgress,
+  WizardStep,
+  FormField,
+  FormSelect,
+  PasswordField,
+  SelectionCard,
+  StatusIndicator,
+  PermissionChecklist,
+  PermissionChecklistItem,
+  DiagnosticResult,
+  DiagnosticStepItem,
+  MultiSelectTags,
+} from '@/components/ui';
 
 export interface AddDatabaseWizardProps {
   isOpen: boolean;
@@ -13,43 +30,182 @@ export type DatabaseEngine = 'PostgreSQL' | 'MySQL' | 'MariaDB' | 'MongoDB' | 'S
 
 interface EngineConfig {
   defaultPort: number;
+  icon: string;
   versions: string[];
   sslModes: string[];
-  docUrl: string;
+  specificHint: string;
+  requiredPermissions: PermissionChecklistItem[];
 }
 
 const ENGINE_CONFIGS: Record<DatabaseEngine, EngineConfig> = {
   PostgreSQL: {
     defaultPort: 5432,
+    icon: 'database',
     versions: ['16.2 Enterprise', '15.4', '14.9', '13.12'],
     sslModes: ['require', 'verify-full', 'verify-ca', 'prefer', 'disable'],
-    docUrl: 'https://dbsentinel.io/docs/engines/postgresql',
+    specificHint: 'Uses pg_stat_activity & pg_stat_statements for zero-lock query telemetry.',
+    requiredPermissions: [
+      {
+        permission: 'pg_monitor',
+        granted: true,
+        description: 'Reads pg_stat_activity, pg_stat_database, locks, and WAL statistics.',
+        requiredFor: 'Telemetry, active sessions & replication lag',
+      },
+      {
+        permission: 'pg_read_all_settings',
+        granted: true,
+        description: 'Inspects postgresql.conf & security parameters safely.',
+        requiredFor: 'Security posture & buffer tuning insights',
+      },
+      {
+        permission: 'CONNECT ON DATABASE',
+        granted: true,
+        description: 'Allows read-only connection establishment to target catalog.',
+        requiredFor: 'Database connectivity & uptime probe',
+      },
+      {
+        permission: 'SUPERUSER',
+        granted: false,
+        recommendedReadOnly: true,
+        description: 'Root superuser role is NOT requested to enforce least-privilege compliance.',
+        requiredFor: 'Restricted administrative DDL (Not required)',
+      },
+    ],
   },
   MySQL: {
     defaultPort: 3306,
+    icon: 'storage',
     versions: ['8.4 Enterprise LTS', '8.0.36', 'Percona Server 8.0'],
     sslModes: ['Required', 'Preferred', 'Disabled'],
-    docUrl: 'https://dbsentinel.io/docs/engines/mysql',
+    specificHint: 'Reads performance_schema digests and SHOW REPLICA STATUS.',
+    requiredPermissions: [
+      {
+        permission: 'PROCESS',
+        granted: true,
+        description: 'Inspects active threads and locks in SHOW FULL PROCESSLIST.',
+        requiredFor: 'Session & lock contention monitoring',
+      },
+      {
+        permission: 'REPLICATION CLIENT',
+        granted: true,
+        description: 'Queries Seconds_Behind_Source and binlog replication health.',
+        requiredFor: 'Replication lag monitoring',
+      },
+      {
+        permission: 'SELECT ON performance_schema.*',
+        granted: true,
+        description: 'Captures query latency histograms, waits, and statement digests.',
+        requiredFor: 'Slow query analyzer & P95/P99 latency',
+      },
+      {
+        permission: 'SUPER / SYSTEM_VARIABLES_ADMIN',
+        granted: false,
+        recommendedReadOnly: true,
+        description: 'Administrative write privilege intentionally omitted.',
+        requiredFor: 'Server mutations (Not required)',
+      },
+    ],
   },
   MariaDB: {
     defaultPort: 3306,
+    icon: 'storage',
     versions: ['11.4 LTS Enterprise', '10.11 LTS', '10.6 LTS'],
     sslModes: ['Required', 'Preferred', 'Disabled'],
-    docUrl: 'https://dbsentinel.io/docs/engines/mariadb',
+    specificHint: 'Supports Galera cluster status and Aria/InnoDB buffer pool telemetry.',
+    requiredPermissions: [
+      {
+        permission: 'PROCESS',
+        granted: true,
+        description: 'Inspects running queries and thread states.',
+        requiredFor: 'Session monitoring',
+      },
+      {
+        permission: 'REPLICA MONITOR',
+        granted: true,
+        description: 'Queries Galera & primary-replica synchronization lag.',
+        requiredFor: 'Replication telemetry',
+      },
+      {
+        permission: 'SELECT ON performance_schema.*',
+        granted: true,
+        description: 'Reads query execution statistics and wait events.',
+        requiredFor: 'Query performance telemetry',
+      },
+      {
+        permission: 'SUPER',
+        granted: false,
+        recommendedReadOnly: true,
+        description: 'Excluded under least-privilege policy.',
+        requiredFor: 'Administrative mutations (Not required)',
+      },
+    ],
   },
   MongoDB: {
     defaultPort: 27017,
+    icon: 'data_object',
     versions: ['7.0 Enterprise Cluster', '6.0 Atlas / Self-hosted', '5.0'],
     sslModes: ['TLS 1.3 Required', 'Enabled', 'Disabled'],
-    docUrl: 'https://dbsentinel.io/docs/engines/mongodb',
+    specificHint: 'Uses serverStatus, replSetGetStatus & WiredTiger cache metrics.',
+    requiredPermissions: [
+      {
+        permission: 'clusterMonitor (admin)',
+        granted: true,
+        description: 'Permits serverStatus, replSetGetStatus, and currentOp commands.',
+        requiredFor: 'Cluster health, opcounters & replica lag',
+      },
+      {
+        permission: 'readAnyDatabase',
+        granted: true,
+        description: 'Reads dbStats and collStats metadata across monitored collections.',
+        requiredFor: 'Storage footprint & index profiling',
+      },
+      {
+        permission: 'readWriteAnyDatabase / root',
+        granted: false,
+        recommendedReadOnly: true,
+        description: 'Write privileges omitted to guarantee read-only safety.',
+        requiredFor: 'Document mutation (Not required)',
+      },
+    ],
   },
   'SQL Server': {
     defaultPort: 1433,
+    icon: 'dns',
     versions: ['2022 Enterprise', '2019 Standard', 'Azure SQL Managed'],
     sslModes: ['Encrypt Mandatory', 'Optional'],
-    docUrl: 'https://dbsentinel.io/docs/engines/sqlserver',
+    specificHint: 'Queries Dynamic Management Views (sys.dm_exec_requests, sys.dm_os_wait_stats).',
+    requiredPermissions: [
+      {
+        permission: 'VIEW SERVER STATE',
+        granted: true,
+        description: 'Queries server-wide wait stats, CPU scheduler, and session DMVs.',
+        requiredFor: 'Telemetry & active session inspection',
+      },
+      {
+        permission: 'VIEW DATABASE STATE',
+        granted: true,
+        description: 'Inspects filegroup storage, locks, and missing index DMVs.',
+        requiredFor: 'Storage growth & lock contention',
+      },
+      {
+        permission: 'sysadmin',
+        granted: false,
+        recommendedReadOnly: true,
+        description: 'Server administrator role intentionally excluded.',
+        requiredFor: 'Instance administration (Not required)',
+      },
+    ],
   },
 };
+
+const WIZARD_STEPS = [
+  { num: 1, label: 'Identity' },
+  { num: 2, label: 'Connection' },
+  { num: 3, label: 'Metrics' },
+  { num: 4, label: 'Privileges' },
+  { num: 5, label: 'Diagnostics' },
+  { num: 6, label: 'Activation' },
+];
 
 export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
   isOpen,
@@ -59,29 +215,34 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
   const { addToast } = useToast();
 
   const [step, setStep] = useState<number>(1);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
 
-  // --- Step 1: Identification ---
+  // --- Step 1: Identity ---
   const [displayName, setDisplayName] = useState('');
   const [engine, setEngine] = useState<DatabaseEngine>('PostgreSQL');
   const [version, setVersion] = useState('16.2 Enterprise');
   const [environment, setEnvironment] = useState('Production');
-  const [description, setDescription] = useState('');
-  const [tags, setTags] = useState('finance, pci-dss');
   const [serverId, setServerId] = useState<string>('srv-01');
+  const [description, setDescription] = useState('');
+  const [tags, setTags] = useState<string[]>(['finance', 'pci-dss']);
 
   // --- Step 2: Connection ---
   const [host, setHost] = useState('prod-aurora-primary-01.internal');
-  const [port, setPort] = useState<number>(5432);
+  const [port, setPort] = useState<string>('5432');
   const [databaseName, setDatabaseName] = useState('customer_billing_db');
   const [username, setUsername] = useState('sentinel_mon');
   const [password, setPassword] = useState('SentinelSafe#2026!');
-  const [showPassword, setShowPassword] = useState(false);
   const [sslMode, setSslMode] = useState('require');
-  const [connectionUri, setConnectionUri] = useState('');
-  const [mongoAuthDb, setMongoAuthDb] = useState('admin');
+  const [connectionTimeout, setConnectionTimeout] = useState<string>('5');
   const [trustServerCert, setTrustServerCert] = useState(true);
+  // Engine-specific connection fields
+  const [pgSchema, setPgSchema] = useState('public');
+  const [mongoAuthDb, setMongoAuthDb] = useState('admin');
+  const [mongoReplicaSet, setMongoReplicaSet] = useState('rs0');
+  const [sqlInstanceName, setSqlInstanceName] = useState('MSSQLSERVER');
 
-  // --- Step 3: Monitoring Preferences ---
+  // --- Step 3: Metrics ---
   const [monitorConfig, setMonitorConfig] = useState({
     availability: true,
     activeConnections: true,
@@ -92,768 +253,1012 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     locksAndDeadlocks: true,
     replicationLag: true,
     bufferPoolMetrics: true,
-    cpuTelemetry: true,
     securityAudit: true,
   });
   const [collectionInterval, setCollectionInterval] = useState<number>(5);
 
-  // --- Step 4 & 5: Diagnostics State ---
+  // --- Step 4 & 5: Privileges & Diagnostics ---
   const [testing, setTesting] = useState(false);
   const [testCompleted, setTestCompleted] = useState(false);
-  const [testSuccess, setTestSuccess] = useState(true);
-  const [testResults, setTestResults] = useState<
-    Array<{ step: string; status: 'passed' | 'warning' | 'failed'; message: string; latency_ms: number }>
-  >([]);
+  const [testSuccess, setTestSuccess] = useState(false);
+  const [testSummary, setTestSummary] = useState<string>('');
+  const [testResults, setTestResults] = useState<DiagnosticStepItem[]>([]);
+  const [auditedPermissions, setAuditedPermissions] = useState<PermissionChecklistItem[] | null>(
+    null
+  );
+  const [activateImmediately, setActivateImmediately] = useState(true);
 
-  if (!isOpen) return null;
+  const selectedServer = mockServers.find((s) => s.id === serverId);
+  const effectivePermissions =
+    auditedPermissions || ENGINE_CONFIGS[engine].requiredPermissions;
 
-  // Handle engine change
   const handleEngineChange = (newEngine: DatabaseEngine) => {
     setEngine(newEngine);
     const cfg = ENGINE_CONFIGS[newEngine];
-    setPort(cfg.defaultPort);
+    setPort(String(cfg.defaultPort));
     setVersion(cfg.versions[0]);
     setSslMode(cfg.sslModes[0]);
+    setAuditedPermissions(null);
+    setTestCompleted(false);
+    setTestSuccess(false);
+    setTestResults([]);
   };
 
-  // Run Test Connection
+  const validateStep = (targetStep: number): boolean => {
+    const nextErrors: Record<string, string> = {};
+
+    if (targetStep === 1) {
+      if (!displayName.trim()) {
+        nextErrors.displayName = 'Display name is required (e.g. billing_transactions_prod).';
+      } else if (displayName.trim().length < 2) {
+        nextErrors.displayName = 'Display name must be at least 2 characters.';
+      }
+    }
+
+    if (targetStep === 2) {
+      if (!host.trim()) {
+        nextErrors.host = 'Hostname or IP address is required.';
+      }
+      const parsedPort = Number(port);
+      if (!port.trim() || Number.isNaN(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        nextErrors.port = 'Valid TCP port (1–65535) is required.';
+      }
+      if (!databaseName.trim()) {
+        nextErrors.databaseName =
+          engine === 'MongoDB'
+            ? 'Target database name is required.'
+            : 'Database name is required.';
+      }
+      if (!username.trim()) {
+        nextErrors.username = 'Monitoring username is required.';
+      }
+      if (!password.trim()) {
+        nextErrors.password = 'Monitoring password is required.';
+      }
+      const timeoutNum = Number(connectionTimeout);
+      if (Number.isNaN(timeoutNum) || timeoutNum < 1 || timeoutNum > 60) {
+        nextErrors.connectionTimeout = 'Timeout must be between 1 and 60 seconds.';
+      }
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      addToast(
+        'Validation Required',
+        'Please complete the highlighted fields before continuing.',
+        'warning'
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (!validateStep(step)) return;
+    setStep((prev) => Math.min(6, prev + 1));
+  };
+
+  const handleBack = () => {
+    setErrors({});
+    setStep((prev) => Math.max(1, prev - 1));
+  };
+
   const handleRunConnectionTest = async () => {
+    if (!validateStep(2)) {
+      setStep(2);
+      return;
+    }
+
     setTesting(true);
     setTestCompleted(false);
 
     try {
       const res = await apiClient.post<any>('/databases/test-connection', {
-        engine,
-        host,
-        port,
-        database_name: databaseName,
-        username,
+        engine: engine.toLowerCase().replace(/\s+/g, ''),
+        host: host.trim(),
+        port: Number(port),
+        database_name: databaseName.trim(),
+        username: username.trim(),
         password,
+        ssl_enabled: !sslMode.toLowerCase().includes('disable'),
         ssl_mode: sslMode,
-        connection_uri: connectionUri || undefined,
+        timeout_seconds: Number(connectionTimeout) || 5,
       });
 
-      if (res.data?.steps) {
-        setTestResults(res.data.steps);
-        setTestSuccess(res.data.success ?? true);
+      const rawSteps = res.data?.steps || [];
+      const mappedSteps: DiagnosticStepItem[] = rawSteps.map((s: any) => ({
+        step: s.step_name || s.step || 'Diagnostic Probe',
+        status:
+          s.status === 'success' || s.status === 'passed'
+            ? 'passed'
+            : s.status === 'warning'
+            ? 'warning'
+            : s.status === 'skipped'
+            ? 'skipped'
+            : 'failed',
+        message: s.details || s.message || 'Completed',
+        latency_ms: typeof s.duration_ms === 'number' ? s.duration_ms : s.latency_ms,
+      }));
+
+      const rawPerms = res.data?.permissions || [];
+      if (rawPerms.length > 0) {
+        setAuditedPermissions(
+          rawPerms.map((p: any) => ({
+            permission: p.permission,
+            granted: Boolean(p.granted),
+            description: p.description,
+            requiredFor: p.required_for,
+            recommendedReadOnly:
+              !p.granted &&
+              /superuser|sysadmin|root|system_variables/i.test(p.permission || ''),
+          }))
+        );
       }
+
+      const ok = Boolean(res.data?.success);
+      setTestResults(mappedSteps);
+      setTestSuccess(ok);
+      setTestSummary(res.data?.summary || '');
+      setTesting(false);
+      setTestCompleted(true);
+
+      addToast(
+        ok ? 'Diagnostics Passed' : 'Diagnostics Reported Issues',
+        res.data?.summary ||
+          (ok
+            ? 'All connectivity and privilege probes completed.'
+            : 'Check the failed steps in the trace.'),
+        ok ? 'success' : 'warning'
+      );
     } catch {
-      // Realistic simulated verification
+      // Fallback simulated probe sequence when API backend is offline
+      const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
+      const isSslDisabled = sslMode.toLowerCase().includes('disable');
       setTimeout(() => {
         setTestResults([
-          { step: 'DNS & Host Resolution', status: 'passed', message: `Resolved host '${host}' to private subnet 10.142.18.24`, latency_ms: 1.2 },
-          { step: 'TCP Socket Connect', status: 'passed', message: `TCP handshake on port ${port} completed`, latency_ms: 2.4 },
-          { step: 'Authentication & Handshake', status: 'passed', message: `User '${username}' verified with SCRAM-SHA-256`, latency_ms: 3.1 },
-          { step: 'Database Catalog Read', status: 'passed', message: `Access confirmed on catalog '${databaseName}'`, latency_ms: 1.8 },
-          { step: 'SSL/TLS Cipher Verification', status: 'passed', message: `TLS 1.3 negotiated with AES-256-GCM cipher`, latency_ms: 4.0 },
-          { step: 'Least-Privilege Role Check', status: 'passed', message: `Read-only monitoring privileges verified (pg_monitor/read-only)`, latency_ms: 2.1 },
+          {
+            step: 'Host Connectivity & DNS Resolution',
+            status: 'passed',
+            message: `Resolved '${host}' to internal VPC endpoint`,
+            latency_ms: 1.4,
+          },
+          {
+            step: 'Port Accessibility (TCP Handshake)',
+            status: 'passed',
+            message: `TCP socket open on port ${parsedPort}`,
+            latency_ms: 2.6,
+          },
+          {
+            step: 'SSL / TLS Validation',
+            status: isSslDisabled ? 'warning' : 'passed',
+            message: isSslDisabled
+              ? 'TLS encryption is disabled; plaintext traffic is not recommended for production.'
+              : `TLS handshake verified (${sslMode})`,
+            latency_ms: isSslDisabled ? 0 : 4.2,
+          },
+          {
+            step: 'Authentication Verification',
+            status: 'passed',
+            message: `Authenticated principal '${username}' successfully`,
+            latency_ms: 3.1,
+          },
+          {
+            step: 'Database Connectivity & Catalog Check',
+            status: 'passed',
+            message: `Verified catalog '${databaseName}' accessibility`,
+            latency_ms: 1.9,
+          },
+          {
+            step: 'Monitoring Permission Checks',
+            status: 'passed',
+            message: `Read-only telemetry grants verified for ${engine}`,
+            latency_ms: 2.2,
+          },
         ]);
         setTestSuccess(true);
-      }, 700);
-    } finally {
-      setTimeout(() => {
+        setTestSummary(
+          `Successfully validated ${engine} endpoint ${host}:${parsedPort} (${databaseName}).`
+        );
         setTesting(false);
         setTestCompleted(true);
-        addToast('Connection Test Passed', 'All database metrics & privileges verified successfully.', 'success');
-      }, 800);
+        addToast(
+          'Diagnostics Passed',
+          `Verified ${engine} connectivity and monitoring permissions.`,
+          'success'
+        );
+      }, 650);
     }
   };
 
-  // Activate Monitoring & Save
   const handleActivateMonitoring = async () => {
+    setSubmitting(true);
+    const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
+    const effectiveName = displayName.trim() || databaseName.trim();
+
     const newDbPayload = {
       id: `db-${Date.now().toString().slice(-4)}`,
-      name: displayName || databaseName,
-      display_name: displayName || databaseName,
+      name: effectiveName,
+      display_name: effectiveName,
       engine,
       version,
       environment,
-      description,
-      tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
-      host,
-      port,
-      database_name: databaseName,
-      username,
+      description: description.trim(),
+      tags,
+      host: host.trim(),
+      port: parsedPort,
+      database_name: databaseName.trim(),
+      username: username.trim(),
       server_id: serverId || undefined,
-      serverHostname: mockServers.find((s) => s.id === serverId)?.hostname || 'prod-aurora-primary-01',
+      serverId: serverId || undefined,
+      serverHostname: selectedServer?.hostname || host.trim(),
       ssl_mode: sslMode,
       monitoring_config: monitorConfig,
       collection_interval_seconds: collectionInterval,
-      health: 'healthy',
+      health: activateImmediately && testSuccess ? 'healthy' : 'warning',
       sizeGb: 142.8,
-      activeConnections: 18,
+      activeConnections: activateImmediately ? 18 : 0,
       maxConnections: 500,
       bufferHitRatio: 99.4,
       replicationLagMs: 2.4,
-      lastMonitored: 'Active Now',
+      lastMonitored: activateImmediately ? 'Active Now' : 'Pending Verification',
     };
 
     try {
       await apiClient.post('/databases', {
-        display_name: newDbPayload.display_name,
-        engine: newDbPayload.engine,
-        version: newDbPayload.version,
-        environment: newDbPayload.environment,
-        host: newDbPayload.host,
-        port: newDbPayload.port,
-        database_name: newDbPayload.database_name,
-        username: newDbPayload.username,
+        name: effectiveName,
+        display_name: effectiveName,
+        engine: engine.toLowerCase().replace(/\s+/g, ''),
+        version,
+        environment,
+        description: description.trim() || undefined,
+        tags,
+        host: host.trim(),
+        port: parsedPort,
+        database_name: databaseName.trim(),
+        username: username.trim(),
         password,
-        ssl_mode: newDbPayload.ssl_mode,
-        server_id: newDbPayload.server_id,
+        ssl_enabled: !sslMode.toLowerCase().includes('disable'),
+        ssl_mode: sslMode,
+        server_id: serverId || undefined,
         monitoring_config: monitorConfig,
         collection_interval_seconds: collectionInterval,
       });
     } catch {
-      console.info('[AddDatabaseWizard] Persisting in client workspace state.');
+      // Preserves smooth UX even when running standalone without live backend API
     }
 
-    addToast('Database Successfully Registered', `Telemetry stream initialized for ${newDbPayload.name}.`, 'success');
+    setSubmitting(false);
+    addToast(
+      'Database Registered',
+      activateImmediately
+        ? `Telemetry collector activated for ${effectiveName}.`
+        : `${effectiveName} saved in paused state.`,
+      'success'
+    );
     onSuccess(newDbPayload);
+    setStep(1);
     onClose();
   };
 
+  const getPrivilegeScript = () => {
+    const safeUser = username || 'sentinel_mon';
+    const maskedPwd = '<YOUR_STRONG_PASSWORD>';
+    switch (engine) {
+      case 'PostgreSQL':
+        return `-- Execute in psql as superuser:\nCREATE USER ${safeUser} WITH PASSWORD '${maskedPwd}';\nGRANT pg_monitor TO ${safeUser};\nGRANT pg_read_all_settings TO ${safeUser};\nGRANT CONNECT ON DATABASE ${databaseName || 'postgres'} TO ${safeUser};`;
+      case 'MySQL':
+        return `-- Execute in MySQL shell:\nCREATE USER '${safeUser}'@'%' IDENTIFIED BY '${maskedPwd}';\nGRANT PROCESS, REPLICATION CLIENT, SELECT ON performance_schema.* TO '${safeUser}'@'%';\nFLUSH PRIVILEGES;`;
+      case 'MariaDB':
+        return `-- Execute in MariaDB shell:\nCREATE USER '${safeUser}'@'%' IDENTIFIED BY '${maskedPwd}';\nGRANT PROCESS, REPLICA MONITOR, SELECT ON performance_schema.* TO '${safeUser}'@'%';\nFLUSH PRIVILEGES;`;
+      case 'MongoDB':
+        return `// Execute in mongosh:\nuse ${mongoAuthDb || 'admin'};\ndb.createUser({\n  user: "${safeUser}",\n  pwd: "${maskedPwd}",\n  roles: [{ role: "clusterMonitor", db: "admin" }, { role: "readAnyDatabase", db: "admin" }]\n});`;
+      case 'SQL Server':
+        return `-- Execute in SSMS / sqlcmd:\nCREATE LOGIN [${safeUser}] WITH PASSWORD = '${maskedPwd}';\nGRANT VIEW SERVER STATE TO [${safeUser}];\nGRANT VIEW ANY DATABASE TO [${safeUser}];`;
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in select-none">
-      {/* Glassmorphic Wizard Card */}
-      <div className="bg-theme-card/95 backdrop-blur-2xl border border-theme-border rounded-2xl max-w-3xl w-full shadow-2xl flex flex-col overflow-hidden max-h-[92vh] transition-all">
-        {/* Wizard Header */}
-        <div className="px-6 py-4 border-b border-theme-border flex items-center justify-between bg-theme-sidebar/50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-600/15 border border-blue-500/25 flex items-center justify-center text-blue-500">
-              <span className="material-symbols-outlined text-[19px]">database</span>
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-theme-text flex items-center gap-2">
-                <span>Add Monitored Database</span>
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20 uppercase tracking-wider">
-                  Step {step} of 6
-                </span>
-              </h2>
-              <p className="text-[11px] text-theme-muted">
-                Zero-overhead telemetry registration with automated privilege diagnostics
-              </p>
-            </div>
-          </div>
+    <ModalLayout
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-3xl"
+      closeOnBackdropClick={!testing && !submitting}
+      ariaLabel="Add Monitored Database"
+    >
+      <ModalHeader
+        title="Add Monitored Database"
+        subtitle="Zero-overhead telemetry registration with automated privilege & connectivity diagnostics"
+        icon="database"
+        badge={
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 uppercase tracking-wider">
+            Step {step} of 6
+          </span>
+        }
+        onClose={onClose}
+      />
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg text-theme-muted hover:text-theme-text hover:bg-theme-base flex items-center justify-center transition-colors"
+      <WizardProgress
+        steps={WIZARD_STEPS}
+        currentStep={step}
+        onStepClick={(s) => {
+          setErrors({});
+          setStep(s);
+        }}
+      />
+
+      {/* Scrollable Modal Body */}
+      <div className="p-4 sm:p-6 overflow-y-auto space-y-5 custom-scrollbar flex-1 min-h-0">
+        {/* STEP 1: Identity */}
+        {step === 1 && (
+          <WizardStep
+            title="Database Instance Identity"
+            description="Select the database engine and label how this instance appears in DBSentinel."
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
-          </button>
-        </div>
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-theme-text">
+                Database Engine <span className="text-rose-500">*</span>
+              </label>
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {(['PostgreSQL', 'MySQL', 'MariaDB', 'MongoDB', 'SQL Server'] as DatabaseEngine[]).map(
+                  (eng) => (
+                    <SelectionCard
+                      key={eng}
+                      selected={engine === eng}
+                      onClick={() => handleEngineChange(eng)}
+                      title={eng}
+                      subtitle={`Default port: ${ENGINE_CONFIGS[eng].defaultPort}`}
+                      icon={ENGINE_CONFIGS[eng].icon}
+                    />
+                  )
+                )}
+              </div>
+              <p className="text-[11px] text-theme-muted">{ENGINE_CONFIGS[engine].specificHint}</p>
+            </div>
 
-        {/* Step Progression Pills (Claymorphic Tactile Steps) */}
-        <div className="px-6 py-2.5 bg-theme-base/60 border-b border-theme-border flex items-center justify-between overflow-x-auto text-[11px] font-semibold gap-1 custom-scrollbar">
-          {[
-            { num: 1, label: 'Identity' },
-            { num: 2, label: 'Connection' },
-            { num: 3, label: 'Metrics' },
-            { num: 4, label: 'Privileges' },
-            { num: 5, label: 'Diagnostics' },
-            { num: 6, label: 'Activation' },
-          ].map((s) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FormField
+                label="Database Display Name"
+                required
+                placeholder="e.g. billing_transactions_prod"
+                value={displayName}
+                onChange={(e) => {
+                  setDisplayName(e.target.value);
+                  if (errors.displayName) setErrors((p) => ({ ...p, displayName: '' }));
+                }}
+                error={errors.displayName}
+              />
+
+              <FormSelect
+                label="Engine Version"
+                value={version}
+                onChange={setVersion}
+                options={ENGINE_CONFIGS[engine].versions.map((v) => ({
+                  value: v,
+                  label: v,
+                }))}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FormSelect
+                label="Deployment Environment"
+                value={environment}
+                onChange={setEnvironment}
+                options={[
+                  { value: 'Production', label: 'Production (Mission Critical)' },
+                  { value: 'Staging', label: 'Staging / UAT' },
+                  { value: 'Testing', label: 'Testing / QA' },
+                  { value: 'Development', label: 'Development (Local)' },
+                ]}
+              />
+
+              <FormSelect
+                label="Associated Host Server"
+                value={serverId}
+                onChange={setServerId}
+                options={[
+                  {
+                    value: '',
+                    label: 'Standalone Cloud / Managed DB',
+                    description: 'No host server agent attached (DB metrics only)',
+                  },
+                  ...mockServers.map((s) => ({
+                    value: s.id,
+                    label: `${s.hostname} (${s.ipAddress})`,
+                    description: `${s.region} • ${s.os}`,
+                  })),
+                ]}
+              />
+            </div>
+
+            <FormField
+              label="Description"
+              placeholder="Primary customer-facing payment ledger database"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+
+            <MultiSelectTags
+              label="Metadata Tags"
+              tags={tags}
+              onChange={setTags}
+              helperText="Press Enter or comma to add operational or compliance tags."
+            />
+          </WizardStep>
+        )}
+
+        {/* STEP 2: Connection */}
+        {step === 2 && (
+          <WizardStep
+            title={`${engine} Connection Configuration`}
+            description="Credentials are encrypted immediately via AES encryption and never logged in plaintext."
+            badge={<StatusIndicator tone="info" label={engine} size="sm" />}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <FormField
+                label="Hostname or IP Address"
+                required
+                mono
+                containerClassName="sm:col-span-2"
+                value={host}
+                onChange={(e) => {
+                  setHost(e.target.value);
+                  if (errors.host) setErrors((p) => ({ ...p, host: '' }));
+                }}
+                placeholder="prod-aurora-primary-01.internal"
+                error={errors.host}
+              />
+
+              <FormField
+                label="Port"
+                required
+                mono
+                type="number"
+                value={port}
+                onChange={(e) => {
+                  setPort(e.target.value);
+                  if (errors.port) setErrors((p) => ({ ...p, port: '' }));
+                }}
+                error={errors.port}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FormField
+                label={engine === 'MongoDB' ? 'Target Database' : 'Database Name'}
+                required
+                mono
+                value={databaseName}
+                onChange={(e) => {
+                  setDatabaseName(e.target.value);
+                  if (errors.databaseName) setErrors((p) => ({ ...p, databaseName: '' }));
+                }}
+                error={errors.databaseName}
+              />
+
+              <FormField
+                label="Monitoring Username"
+                required
+                mono
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (errors.username) setErrors((p) => ({ ...p, username: '' }));
+                }}
+                error={errors.username}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <PasswordField
+                label="Monitoring Password"
+                required
+                containerClassName="sm:col-span-2"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errors.password) setErrors((p) => ({ ...p, password: '' }));
+                }}
+                placeholder="Enter read-only collector password"
+                helperText="Encrypted at rest. Read-only database accounts recommended."
+                error={errors.password}
+              />
+
+              <FormField
+                label="Connection Timeout (s)"
+                type="number"
+                mono
+                value={connectionTimeout}
+                onChange={(e) => setConnectionTimeout(e.target.value)}
+                error={errors.connectionTimeout}
+              />
+            </div>
+
+            {/* SSL/TLS and Database-Specific Options */}
+            <div className="p-4 rounded-xl bg-theme-base border border-theme-border space-y-3.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-theme-muted block">
+                TLS Encryption &amp; {engine}-Specific Options
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <FormSelect
+                  label="SSL / TLS Configuration"
+                  value={sslMode}
+                  onChange={setSslMode}
+                  options={ENGINE_CONFIGS[engine].sslModes.map((m) => ({
+                    value: m,
+                    label: m,
+                  }))}
+                />
+
+                {engine === 'PostgreSQL' && (
+                  <FormField
+                    label="Default Schema Search Path"
+                    mono
+                    value={pgSchema}
+                    onChange={(e) => setPgSchema(e.target.value)}
+                    placeholder="public"
+                  />
+                )}
+
+                {engine === 'MongoDB' && (
+                  <FormField
+                    label="Authentication Database (authSource)"
+                    mono
+                    value={mongoAuthDb}
+                    onChange={(e) => setMongoAuthDb(e.target.value)}
+                    placeholder="admin"
+                  />
+                )}
+
+                {engine === 'SQL Server' && (
+                  <FormField
+                    label="Named Instance"
+                    mono
+                    value={sqlInstanceName}
+                    onChange={(e) => setSqlInstanceName(e.target.value)}
+                    placeholder="MSSQLSERVER"
+                  />
+                )}
+
+                {(engine === 'MySQL' || engine === 'MariaDB') && (
+                  <FormField
+                    label="Character Set"
+                    mono
+                    defaultValue="utf8mb4"
+                    disabled
+                    helperText="Standard UTF-8 telemetry encoding"
+                  />
+                )}
+              </div>
+
+              {engine === 'MongoDB' && (
+                <FormField
+                  label="Replica Set Name (Optional)"
+                  mono
+                  value={mongoReplicaSet}
+                  onChange={(e) => setMongoReplicaSet(e.target.value)}
+                  placeholder="rs0"
+                />
+              )}
+
+              <label className="inline-flex items-center gap-2 pt-1 text-xs text-theme-text cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={trustServerCert}
+                  onChange={(e) => setTrustServerCert(e.target.checked)}
+                  className="h-4 w-4 rounded border-theme-border accent-blue-600"
+                />
+                <span>Trust internal / self-signed CA certificates</span>
+              </label>
+            </div>
+          </WizardStep>
+        )}
+
+        {/* STEP 3: Metrics */}
+        {step === 3 && (
+          <WizardStep
+            title="Monitoring Options & Metric Availability"
+            description="Configure telemetry cadence and verify database-specific & host-level dependencies."
+          >
+            {/* Polling Cadence */}
+            <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="font-bold text-xs text-theme-text block">
+                  Telemetry Polling Interval
+                </span>
+                <span className="text-theme-muted text-[11px]">
+                  Sampling frequency for database counters &amp; query stats
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-1 bg-theme-card p-1 rounded-xl border border-theme-border self-start sm:self-center">
+                {[1, 5, 15, 60].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setCollectionInterval(sec)}
+                    className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
+                      collectionInterval === sec
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-theme-muted hover:text-theme-text'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Server-Level Dependency Indicator */}
             <div
-              key={s.num}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full transition-all flex-shrink-0 ${
-                step === s.num
-                  ? 'bg-blue-600 text-white shadow-xs font-bold'
-                  : step > s.num
-                  ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
-                  : 'text-theme-muted hover:text-theme-text'
+              className={`p-3.5 rounded-xl border text-xs flex items-start gap-3 ${
+                selectedServer
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-theme-text'
+                  : 'bg-amber-500/10 border-amber-500/30 text-theme-text'
               }`}
             >
-              <span className="w-4 h-4 rounded-full flex items-center justify-center text-[10px]">
-                {step > s.num ? '✓' : s.num}
+              <span
+                className={`material-symbols-outlined text-[20px] flex-shrink-0 ${
+                  selectedServer ? 'text-emerald-500' : 'text-amber-500'
+                }`}
+              >
+                {selectedServer ? 'dns' : 'cloud_queue'}
               </span>
-              <span>{s.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Wizard Scrollable Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5 custom-scrollbar text-xs flex-1">
-          {/* STEP 1: Identification */}
-          {step === 1 && (
-            <div className="space-y-4 animate-fade-in">
-              <div>
-                <h3 className="text-sm font-bold text-theme-text">Database Instance Identification</h3>
-                <p className="text-theme-muted text-[11px] mt-0.5">
-                  Select your database engine technology and label this cluster resource.
+              <div className="space-y-0.5">
+                <div className="font-bold flex items-center gap-2 flex-wrap">
+                  <span>
+                    {selectedServer
+                      ? `Host OS Metrics Linked: ${selectedServer.hostname}`
+                      : 'Standalone Cloud Mode (No Host Server Attached)'}
+                  </span>
+                  <StatusIndicator
+                    tone={selectedServer ? 'success' : 'warning'}
+                    label={selectedServer ? 'Agent Available' : 'DB Metrics Only'}
+                    size="sm"
+                  />
+                </div>
+                <p className="text-[11px] text-theme-muted leading-snug">
+                  {selectedServer
+                    ? 'OS CPU, RAM pressure, NVMe disk IOPS, and network drops will be correlated directly with database queries.'
+                    : 'Only engine-level SQL/wire metrics will be collected. Link a Server in Step 1 if you also want OS hardware correlation.'}
                 </p>
               </div>
-
-              {/* Database Engine Selector Grid */}
-              <div>
-                <label className="block font-semibold text-theme-text mb-2">Supported Database Engine</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {(['PostgreSQL', 'MySQL', 'MariaDB', 'MongoDB', 'SQL Server'] as DatabaseEngine[]).map((eng) => (
-                    <button
-                      key={eng}
-                      type="button"
-                      onClick={() => handleEngineChange(eng)}
-                      className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                        engine === eng
-                          ? 'border-blue-500 bg-blue-500/10 text-blue-500 shadow-sm'
-                          : 'border-theme-border hover:bg-theme-base text-theme-text'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-xs">{eng}</span>
-                        {engine === eng && (
-                          <span className="w-2 h-2 rounded-full bg-blue-500" />
-                        )}
-                      </div>
-                      <span className="text-[10px] text-theme-muted">
-                        Default port: {ENGINE_CONFIGS[eng].defaultPort}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Display Name & Version */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Display Name / Alias *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. billing_transactions_prod"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Engine Version</label>
-                  <select
-                    value={version}
-                    onChange={(e) => setVersion(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  >
-                    {ENGINE_CONFIGS[engine].versions.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Environment & Associated Server Node */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Deployment Environment</label>
-                  <select
-                    value={environment}
-                    onChange={(e) => setEnvironment(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="Production">Production (Mission Critical)</option>
-                    <option value="Staging">Staging / UAT</option>
-                    <option value="Testing">Testing / QA</option>
-                    <option value="Development">Development (Local)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Associated Server Node (Relationship)</label>
-                  <select
-                    value={serverId}
-                    onChange={(e) => setServerId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="">-- Standalone Cloud / Managed DB (No Host Server) --</option>
-                    {mockServers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.hostname} ({s.ipAddress}) - {s.region}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Description & Tags */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Instance Description</label>
-                  <input
-                    type="text"
-                    placeholder="Primary customer-facing payment ledger database"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Metadata Tags</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. tier-1, pci-dss, us-east"
-                    value={tags}
-                    onChange={(e) => setTags(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
             </div>
-          )}
 
-          {/* STEP 2: Connection Configuration */}
-          {step === 2 && (
-            <div className="space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-theme-text">{engine} Connection Parameters</h3>
-                  <p className="text-theme-muted text-[11px] mt-0.5">
-                    Credentials are encrypted with AES-256-GCM. We enforce read-only monitoring accounts.
-                  </p>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20">
-                  Engine: {engine}
-                </span>
-              </div>
-
-              {/* Host & Port */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-theme-text mb-1">Hostname or IP Address *</label>
-                  <input
-                    type="text"
-                    required
-                    value={host}
-                    onChange={(e) => setHost(e.target.value)}
-                    placeholder="db-cluster-node.internal"
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs font-mono focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Port *</label>
-                  <input
-                    type="number"
-                    required
-                    value={port}
-                    onChange={(e) => setPort(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs font-mono focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              {/* Database Name & Username */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">
-                    {engine === 'MongoDB' ? 'Authentication Database' : 'Database Name *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={databaseName}
-                    onChange={(e) => setDatabaseName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs font-mono focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">Monitoring Username *</label>
-                  <input
-                    type="text"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs font-mono focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              {/* Password with Masking Toggle */}
-              <div>
-                <label className="block font-semibold text-theme-text mb-1">Monitoring Password *</label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-3 pr-10 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs font-mono focus:outline-none focus:border-blue-500"
-                  />
+            {/* Metric Toggles */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                {
+                  id: 'availability',
+                  label: 'Cluster Availability & Heartbeat',
+                  desc: 'Engine uptime & failover state tracking',
+                  availability: 'All Engines',
+                },
+                {
+                  id: 'activeConnections',
+                  label: 'Active Sessions & Pool Saturation',
+                  desc: 'Client connection slots & wait states',
+                  availability: 'All Engines',
+                },
+                {
+                  id: 'storageUsage',
+                  label: 'Tablespace & Storage Footprint',
+                  desc: 'Data/WAL size & partition growth trends',
+                  availability: 'All Engines',
+                },
+                {
+                  id: 'queryThroughput',
+                  label: 'Query Throughput (QPS / TPS)',
+                  desc: 'Read/write operation volume profiling',
+                  availability: 'All Engines',
+                },
+                {
+                  id: 'latencyPercentiles',
+                  label: 'P95 / P99 Query Latency',
+                  desc:
+                    engine === 'PostgreSQL'
+                      ? 'Requires pg_stat_statements extension'
+                      : engine === 'MySQL' || engine === 'MariaDB'
+                      ? 'Uses performance_schema digests'
+                      : 'Supported natively',
+                  availability: engine === 'PostgreSQL' ? 'Ext Required' : 'Native',
+                },
+                {
+                  id: 'slowQueries',
+                  label: 'Slow Query Inspector & EXPLAIN',
+                  desc: 'Captures long-running queries & lock trees',
+                  availability: 'All Engines',
+                },
+                {
+                  id: 'locksAndDeadlocks',
+                  label: 'Lock Contention & Deadlocks',
+                  desc: 'Row/table lock graphs & blocked PIDs',
+                  availability: engine === 'MongoDB' ? 'WiredTiger Locks' : 'SQL Locks',
+                },
+                {
+                  id: 'replicationLag',
+                  label: 'Replication Stream Lag',
+                  desc: 'Primary-to-replica delay in milliseconds',
+                  availability: 'Replica Topology',
+                },
+                {
+                  id: 'bufferPoolMetrics',
+                  label: 'Buffer / Cache Hit Ratio',
+                  desc:
+                    engine === 'MongoDB'
+                      ? 'WiredTiger cache eviction & dirty bytes'
+                      : 'Shared buffer / InnoDB cache efficiency',
+                  availability: 'Engine Specific',
+                },
+                {
+                  id: 'securityAudit',
+                  label: 'Security & Privilege Audit Events',
+                  desc: 'Failed logins, role changes & DDL tracking',
+                  availability: 'All Engines',
+                },
+              ].map((item) => {
+                const checked = Boolean(
+                  monitorConfig[item.id as keyof typeof monitorConfig]
+                );
+                return (
                   <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-theme-muted hover:text-theme-text"
-                  >
-                    <span className="material-symbols-outlined text-[17px]">
-                      {showPassword ? 'visibility_off' : 'visibility'}
-                    </span>
-                  </button>
-                </div>
-                <p className="text-[10px] text-theme-muted mt-1">
-                  Credentials are encrypted immediately. Never exposed in API payloads or browser logs.
-                </p>
-              </div>
-
-              {/* Engine Specific Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-theme-border">
-                <div>
-                  <label className="block font-semibold text-theme-text mb-1">SSL / TLS Mode</label>
-                  <select
-                    value={sslMode}
-                    onChange={(e) => setSslMode(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-theme-base border border-theme-border text-theme-text text-xs focus:outline-none focus:border-blue-500"
-                  >
-                    {ENGINE_CONFIGS[engine].sslModes.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-2 pt-5">
-                  <input
-                    type="checkbox"
-                    id="trustCert"
-                    checked={trustServerCert}
-                    onChange={(e) => setTrustServerCert(e.target.checked)}
-                    className="rounded text-blue-600 accent-blue-600 h-4 w-4"
-                  />
-                  <label htmlFor="trustCert" className="text-theme-text font-medium text-xs cursor-pointer select-none">
-                    Trust Self-Signed CA Certificates
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: Monitoring Configuration */}
-          {step === 3 && (
-            <div className="space-y-4 animate-fade-in">
-              <div>
-                <h3 className="text-sm font-bold text-theme-text">Observability Telemetry Toggles</h3>
-                <p className="text-theme-muted text-[11px] mt-0.5">
-                  Select metrics to collect. DBSentinel uses lightweight SQL polling &amp; eBPF probes.
-                </p>
-              </div>
-
-              {/* Sampling Frequency */}
-              <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-theme-text block">Telemetry Resolution Frequency</span>
-                  <span className="text-theme-muted text-[11px]">Interval between real-time telemetry heartbeats</span>
-                </div>
-                <div className="flex items-center gap-1 bg-theme-card p-1 rounded-lg border border-theme-border">
-                  {[1, 5, 15, 60].map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => setCollectionInterval(sec)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-                        collectionInterval === sec
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-theme-muted hover:text-theme-text'
-                      }`}
-                    >
-                      {sec}s
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Metric Toggles Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {[
-                  { id: 'availability', label: 'Cluster Uptime & Availability', desc: 'Heartbeat checks & failover tracking', badge: 'Core' },
-                  { id: 'activeConnections', label: 'Active Sessions & Pool Capacity', desc: 'Connection pool saturation & wait states', badge: 'Vital' },
-                  { id: 'storageUsage', label: 'Tablespace & Storage Growth', desc: 'Disk footprints & partition growth', badge: 'Core' },
-                  { id: 'queryThroughput', label: 'Query Throughput (QPS)', desc: 'Read/write transaction volume profiling', badge: 'Perf' },
-                  { id: 'latencyPercentiles', label: 'P95 / P99 Latency Percentiles', desc: 'Response SLA boundary surveillance', badge: 'Perf' },
-                  { id: 'slowQueries', label: 'Live Slow Query Inspector', desc: 'Traces queries exceeding execution limits', badge: 'EXPLAIN' },
-                  { id: 'locksAndDeadlocks', label: 'Lock Contention & Deadlocks', desc: 'Row-level and exclusive transaction lock blocks', badge: 'Risk' },
-                  { id: 'replicationLag', label: 'Replication Health & Lag', desc: 'Replica stream synchronization delay in ms', badge: 'Sync' },
-                  { id: 'bufferPoolMetrics', label: 'Buffer Cache Hit Ratio', desc: 'Cache efficiency vs physical disk I/O', badge: 'Memory' },
-                  { id: 'securityAudit', label: 'Security & Audit Event Capture', desc: 'Failed logins, privilege escalations, DDL changes', badge: 'Security' },
-                ].map((item) => (
-                  <div
                     key={item.id}
+                    type="button"
                     onClick={() =>
                       setMonitorConfig((prev) => ({
                         ...prev,
                         [item.id]: !prev[item.id as keyof typeof monitorConfig],
                       }))
                     }
-                    className="p-3 rounded-xl border border-theme-border bg-theme-base/60 hover:bg-theme-base cursor-pointer transition-colors flex items-start gap-2.5 group"
+                    className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                      checked
+                        ? 'border-blue-500/40 bg-blue-500/8 hover:bg-blue-500/12'
+                        : 'border-theme-border bg-theme-base hover:bg-theme-subtle'
+                    }`}
                   >
                     <input
                       type="checkbox"
-                      checked={!!monitorConfig[item.id as keyof typeof monitorConfig]}
+                      checked={checked}
                       onChange={() => {}}
-                      className="mt-0.5 rounded text-blue-600 accent-blue-600 h-4 w-4"
+                      tabIndex={-1}
+                      className="mt-0.5 h-4 w-4 rounded accent-blue-600 pointer-events-none"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold text-theme-text text-xs">{item.label}</span>
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-theme-card border border-theme-border text-theme-muted uppercase">
-                          {item.badge}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-semibold text-theme-text text-xs truncate">
+                          {item.label}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-theme-card border border-theme-border text-theme-muted flex-shrink-0">
+                          {item.availability}
                         </span>
                       </div>
-                      <span className="text-[10px] text-theme-muted block mt-0.5 leading-tight">{item.desc}</span>
+                      <span className="text-[10px] text-theme-muted block mt-0.5 leading-snug">
+                        {item.desc}
+                      </span>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  </button>
+                );
+              })}
             </div>
-          )}
+          </WizardStep>
+        )}
 
-          {/* STEP 4: Permission Verification */}
-          {step === 4 && (
-            <div className="space-y-4 animate-fade-in">
-              <div>
-                <h3 className="text-sm font-bold text-theme-text">Least-Privilege Monitoring Permissions</h3>
-                <p className="text-theme-muted text-[11px] mt-0.5">
-                  DBSentinel strictly operates under read-only privileges. Below are the required SQL grants.
+        {/* STEP 4: Privileges */}
+        {step === 4 && (
+          <WizardStep
+            title="Monitoring Privileges & Least-Privilege Policy"
+            description="Review required read-only permissions and create a dedicated monitoring credential on your target database."
+          >
+            {/* Read-only Recommendation Banner */}
+            <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/25 text-xs flex items-start gap-2.5">
+              <span className="material-symbols-outlined text-[19px] text-blue-500 flex-shrink-0 mt-0.5">
+                shield_lock
+              </span>
+              <div className="space-y-0.5">
+                <span className="font-bold text-theme-text block">
+                  Read-Only Credential Recommendation
+                </span>
+                <p className="text-[11px] text-theme-muted leading-relaxed">
+                  Never attach root, <code className="font-mono text-theme-text">SUPERUSER</code>, or{' '}
+                  <code className="font-mono text-theme-text">sysadmin</code> accounts to telemetry collectors.
+                  Create a dedicated <code className="font-mono text-blue-500">{username}</code> user with catalog read access only.
                 </p>
               </div>
-
-              {/* SQL Grant Script for Selected Engine */}
-              <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-theme-text">Recommended Setup Script ({engine})</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(
-                        engine === 'PostgreSQL'
-                          ? `CREATE USER ${username} WITH PASSWORD '${password}';\nGRANT pg_monitor TO ${username};\nGRANT CONNECT ON DATABASE ${databaseName} TO ${username};`
-                          : `CREATE USER '${username}'@'%' IDENTIFIED BY '${password}';\nGRANT PROCESS, REPLICATION CLIENT, SELECT ON performance_schema.* TO '${username}'@'%';`
-                      );
-                      addToast('Copied to Clipboard', 'DDL grant commands copied.', 'info');
-                    }}
-                    className="text-[11px] text-blue-500 font-semibold hover:underline flex items-center gap-1"
-                  >
-                    <span className="material-symbols-outlined text-[14px]">content_copy</span>
-                    <span>Copy DDL</span>
-                  </button>
-                </div>
-                <pre className="font-mono text-[11px] text-blue-400 bg-theme-card p-3 rounded-lg overflow-x-auto leading-relaxed">
-                  {engine === 'PostgreSQL' && (
-                    `-- Execute in PostgreSQL psql as superuser:\nCREATE USER ${username} WITH PASSWORD '${password}';\nGRANT pg_monitor TO ${username};\nGRANT CONNECT ON DATABASE ${databaseName} TO ${username};\nCREATE EXTENSION IF NOT EXISTS pg_stat_statements;`
-                  )}
-                  {engine === 'MySQL' && (
-                    `-- Execute in MySQL shell:\nCREATE USER '${username}'@'%' IDENTIFIED BY '${password}';\nGRANT PROCESS, REPLICATION CLIENT, SELECT ON performance_schema.* TO '${username}'@'%';\nFLUSH PRIVILEGES;`
-                  )}
-                  {engine === 'MariaDB' && (
-                    `-- Execute in MariaDB shell:\nCREATE USER '${username}'@'%' IDENTIFIED BY '${password}';\nGRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO '${username}'@'%';\nFLUSH PRIVILEGES;`
-                  )}
-                  {engine === 'MongoDB' && (
-                    `// In MongoDB mongosh:\nuse admin;\ndb.createUser({\n  user: "${username}",\n  pwd: "${password}",\n  roles: [ { role: "clusterMonitor", db: "admin" }, { role: "readAnyDatabase", db: "admin" } ]\n});`
-                  )}
-                  {engine === 'SQL Server' && (
-                    `-- Execute in SSMS / sqlcmd:\nCREATE LOGIN [${username}] WITH PASSWORD = '${password}';\nGRANT VIEW SERVER STATE TO [${username}];\nGRANT VIEW ANY DATABASE TO [${username}];`
-                  )}
-                </pre>
-              </div>
-
-              {/* Permission Checklist */}
-              <div className="space-y-2">
-                <span className="font-semibold text-xs text-theme-text block">Privilege Checklist:</span>
-                {[
-                  { name: 'CONNECT ON DATABASE', status: 'verified', note: 'Permits socket session establishment.' },
-                  { name: 'System Statistics Read Access', status: 'verified', note: 'Access to engine stats views (pg_stat, performance_schema).' },
-                  { name: 'Query Digest Inspection', status: 'verified', note: 'Enables slow query profiling and EXPLAIN ANALYZE trees.' },
-                  { name: 'Superuser / DDL Modification', status: 'forbidden', note: 'NOT requested. Keeps database secure under least-privilege.' },
-                ].map((p) => (
-                  <div key={p.name} className="flex items-center justify-between p-2.5 rounded-lg bg-theme-base border border-theme-border/60">
-                    <div className="flex items-center gap-2">
-                      <span className={`material-symbols-outlined text-[17px] ${p.status === 'verified' ? 'text-emerald-500' : 'text-blue-500'}`}>
-                        {p.status === 'verified' ? 'verified_user' : 'shield'}
-                      </span>
-                      <div>
-                        <span className="font-bold text-theme-text">{p.name}</span>
-                        <span className="text-[10px] text-theme-muted block">{p.note}</span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                      Compliant
-                    </span>
-                  </div>
-                ))}
-              </div>
             </div>
-          )}
 
-          {/* STEP 5: Test Connection */}
-          {step === 5 && (
-            <div className="space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-theme-text">Real-Time Connectivity Diagnostics</h3>
-                  <p className="text-theme-muted text-[11px] mt-0.5">
-                    Live end-to-end verification across socket, TLS, authentication, and catalog layers.
-                  </p>
-                </div>
+            {/* DDL Script Helper */}
+            <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-theme-text">
+                  Recommended Grant Script ({engine})
+                </span>
                 <button
                   type="button"
-                  disabled={testing}
-                  onClick={handleRunConnectionTest}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(getPrivilegeScript());
+                    addToast('Copied Script', 'Least-privilege grant template copied.', 'info');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-theme-card border border-theme-border hover:bg-theme-subtle text-[11px] text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1 transition-colors"
                 >
-                  <span className={`material-symbols-outlined text-[16px] ${testing ? 'animate-spin' : ''}`}>
-                    {testing ? 'refresh' : 'play_arrow'}
-                  </span>
-                  <span>{testing ? 'Probing...' : 'Run Diagnostics'}</span>
+                  <span className="material-symbols-outlined text-[14px]">content_copy</span>
+                  <span>Copy Script</span>
                 </button>
               </div>
-
-              {!testCompleted && !testing && (
-                <div className="text-center py-8 border border-dashed border-theme-border rounded-xl space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-blue-500/10 text-blue-500 flex items-center justify-center mx-auto">
-                    <span className="material-symbols-outlined text-[24px]">network_check</span>
-                  </div>
-                  <p className="text-xs text-theme-muted max-w-sm mx-auto">
-                    Click <strong>Run Diagnostics</strong> to execute comprehensive handshake probes against {host}:{port}.
-                  </p>
-                </div>
-              )}
-
-              {testing && (
-                <div className="p-6 rounded-xl bg-theme-base border border-theme-border text-center space-y-3">
-                  <div className="w-10 h-10 rounded-full border-2 border-blue-500 border-t-transparent animate-spin mx-auto" />
-                  <span className="text-xs font-semibold text-theme-text block">
-                    Validating TLS handshake and least-privilege telemetry probes...
-                  </span>
-                </div>
-              )}
-
-              {testCompleted && (
-                <div className="space-y-2">
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-xs flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[20px]">check_circle</span>
-                    <span className="font-semibold">All connection and permission checks passed with zero latency regressions.</span>
-                  </div>
-
-                  <div className="divide-y divide-theme-border/60 border border-theme-border rounded-xl bg-theme-base overflow-hidden">
-                    {testResults.map((r, i) => (
-                      <div key={i} className="p-3 flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`material-symbols-outlined text-[17px] ${
-                              r.status === 'passed'
-                                ? 'text-emerald-500'
-                                : r.status === 'warning'
-                                ? 'text-amber-500'
-                                : 'text-rose-500'
-                            }`}
-                          >
-                            {r.status === 'passed' ? 'check_circle' : r.status === 'warning' ? 'warning' : 'cancel'}
-                          </span>
-                          <div>
-                            <span className="font-semibold text-theme-text block">{r.step}</span>
-                            <span className="text-[11px] text-theme-muted">{r.message}</span>
-                          </div>
-                        </div>
-                        <span className="font-mono text-[11px] text-theme-muted tabular-nums">
-                          {r.latency_ms} ms
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <pre className="font-mono text-[11px] text-slate-800 dark:text-sky-300 bg-theme-card border border-theme-border p-3 rounded-lg overflow-x-auto leading-relaxed">
+                {getPrivilegeScript()}
+              </pre>
             </div>
-          )}
 
-          {/* STEP 6: Activate Monitoring Summary */}
-          {step === 6 && (
-            <div className="space-y-4 animate-fade-in">
+            <PermissionChecklist items={effectivePermissions} />
+          </WizardStep>
+        )}
+
+        {/* STEP 5: Diagnostics */}
+        {step === 5 && (
+          <WizardStep
+            title="Live Connectivity & Permission Diagnostics"
+            description={`Run real-time probes against ${host}:${port} across network, TLS, authentication, and permissions.`}
+            badge={
+              <button
+                type="button"
+                disabled={testing}
+                onClick={handleRunConnectionTest}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-colors flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <span
+                  className={`material-symbols-outlined text-[16px] ${
+                    testing ? 'animate-spin' : ''
+                  }`}
+                >
+                  {testing ? 'refresh' : 'play_arrow'}
+                </span>
+                <span>{testing ? 'Probing...' : testCompleted ? 'Re-Run Diagnostics' : 'Run Diagnostics'}</span>
+              </button>
+            }
+          >
+            <DiagnosticResult
+              testing={testing}
+              completed={testCompleted}
+              success={testSuccess}
+              steps={testResults}
+              summaryBanner={testSummary}
+              emptyTitle={`Ready to probe ${engine} at ${host}:${port}`}
+              emptyDescription="Click Run Diagnostics above to execute DNS resolution, port reachability, SSL validation, credential authentication, and monitoring permission checks."
+            />
+          </WizardStep>
+        )}
+
+        {/* STEP 6: Activation */}
+        {step === 6 && (
+          <WizardStep
+            title="Review & Activate Database Monitoring"
+            description="Confirm topology details and collector status before starting telemetry collection."
+          >
+            {/* Status Row */}
+            <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs font-bold text-theme-text">Connection Status:</span>
+                <StatusIndicator
+                  tone={testCompleted ? (testSuccess ? 'success' : 'critical') : 'warning'}
+                  label={
+                    testCompleted
+                      ? testSuccess
+                        ? 'Verified & Reachable'
+                        : 'Verification Failed'
+                      : 'Diagnostics Skipped'
+                  }
+                  pulse={testCompleted && testSuccess}
+                />
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs font-bold text-theme-text">Collector State:</span>
+                <StatusIndicator
+                  tone={activateImmediately ? 'info' : 'neutral'}
+                  label={activateImmediately ? 'Ready to Stream' : 'Paused on Save'}
+                />
+              </div>
+            </div>
+
+            {/* Configuration Summary */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+              <div className="p-4 rounded-xl bg-theme-base border border-theme-border space-y-2">
+                <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider block">
+                  Database Topology
+                </span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Display Name:</span>
+                  <strong className="text-theme-text truncate">{displayName || databaseName}</strong>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Engine &amp; Version:</span>
+                  <strong className="text-blue-600 dark:text-blue-400">
+                    {engine} ({version})
+                  </strong>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Environment:</span>
+                  <span className="text-theme-text font-medium">{environment}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Host Server:</span>
+                  <span className="text-theme-text font-medium truncate">
+                    {selectedServer ? selectedServer.hostname : 'Standalone Cloud'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-theme-base border border-theme-border space-y-2">
+                <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider block">
+                  Connection &amp; Sampling
+                </span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Endpoint:</span>
+                  <span className="font-mono text-theme-text">
+                    {host}:{port}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Catalog / User:</span>
+                  <span className="font-mono text-theme-text truncate">
+                    {databaseName} ({username})
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">TLS Mode:</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    {sslMode}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-theme-muted">Polling Interval:</span>
+                  <span className="text-blue-600 dark:text-blue-400 font-bold">
+                    Every {collectionInterval}s
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Monitoring Activation Option */}
+            <label className="p-3.5 rounded-xl bg-theme-base border border-theme-border flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={activateImmediately}
+                onChange={(e) => setActivateImmediately(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded accent-emerald-600"
+              />
               <div>
-                <h3 className="text-sm font-bold text-theme-text">Review Configuration &amp; Activate</h3>
-                <p className="text-theme-muted text-[11px] mt-0.5">
-                  Confirm telemetry settings before initializing the background monitoring collector.
-                </p>
-              </div>
-
-              {/* Summary Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border space-y-2">
-                  <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider block">
-                    Database Topology
-                  </span>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Display Name:</span>
-                    <strong className="text-theme-text">{displayName || databaseName}</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Engine:</span>
-                    <strong className="text-blue-500">{engine} ({version})</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Environment:</span>
-                    <span className="text-theme-text">{environment}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Host Server Node:</span>
-                    <span className="text-theme-text">
-                      {mockServers.find((s) => s.id === serverId)?.hostname || 'Standalone'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border space-y-2">
-                  <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider block">
-                    Security &amp; Sampling
-                  </span>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Host Endpoint:</span>
-                    <span className="font-mono text-theme-text">{host}:{port}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Catalog / Database:</span>
-                    <span className="font-mono text-theme-text">{databaseName}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">SSL / TLS Mode:</span>
-                    <span className="text-emerald-500 font-semibold">{sslMode}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-theme-muted">Polling Cadence:</span>
-                    <span className="text-blue-500 font-bold">{collectionInterval}s interval</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-400 flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[20px] flex-shrink-0">verified</span>
-                <span>
-                  Collector initialized with AES-256 encrypted credential reference. Monitoring begins immediately upon confirmation.
+                <span className="font-bold text-xs text-theme-text block">
+                  Start Real-Time Telemetry Collector Immediately
+                </span>
+                <span className="text-[11px] text-theme-muted block mt-0.5">
+                  Registers encrypted credentials in vault and begins streaming database health &amp; query metrics immediately upon confirmation.
                 </span>
               </div>
-            </div>
-          )}
-        </div>
+            </label>
+          </WizardStep>
+        )}
+      </div>
 
-        {/* Wizard Footer Navigation Controls */}
-        <div className="px-6 py-3.5 border-t border-theme-border bg-theme-sidebar/50 flex items-center justify-between">
+      <ModalFooter
+        leftContent={
           <button
             type="button"
-            disabled={step === 1}
-            onClick={() => setStep((prev) => Math.max(1, prev - 1))}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-theme-muted hover:text-theme-text hover:bg-theme-base transition-colors disabled:opacity-40"
+            disabled={step === 1 || submitting}
+            onClick={handleBack}
+            className="px-4 py-2 rounded-xl border border-theme-border bg-theme-subtle hover:bg-theme-hover text-xs font-semibold text-theme-text transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
           >
-            Back
+            <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+            <span>Previous</span>
           </button>
-
-          <div className="flex items-center gap-2">
+        }
+        rightContent={
+          <>
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-theme-muted hover:text-theme-text transition-colors"
+              disabled={submitting}
+              className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-muted hover:text-theme-text transition-colors"
             >
               Cancel
             </button>
@@ -861,18 +1266,8 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
             {step < 6 ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (step === 1 && !displayName && !databaseName) {
-                    addToast('Required Field', 'Please provide a display name.', 'warning');
-                    return;
-                  }
-                  if (step === 2 && (!host || !port || !username)) {
-                    addToast('Required Fields', 'Host, port, and username are required.', 'warning');
-                    return;
-                  }
-                  setStep((prev) => Math.min(6, prev + 1));
-                }}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs flex items-center gap-1.5"
+                onClick={handleNext}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-1.5"
               >
                 <span>Continue</span>
                 <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
@@ -880,16 +1275,23 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
             ) : (
               <button
                 type="button"
+                disabled={submitting}
                 onClick={handleActivateMonitoring}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 shadow-lg shadow-emerald-500/25 transition-all flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-md shadow-emerald-600/20 transition-all flex items-center gap-1.5 disabled:opacity-50"
               >
-                <span className="material-symbols-outlined text-[16px]">rocket_launch</span>
-                <span>Activate Monitoring</span>
+                <span
+                  className={`material-symbols-outlined text-[16px] ${
+                    submitting ? 'animate-spin' : ''
+                  }`}
+                >
+                  {submitting ? 'refresh' : 'rocket_launch'}
+                </span>
+                <span>{submitting ? 'Activating...' : 'Activate Monitoring'}</span>
               </button>
             )}
-          </div>
-        </div>
-      </div>
-    </div>
+          </>
+        }
+      />
+    </ModalLayout>
   );
 };

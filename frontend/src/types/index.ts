@@ -2,7 +2,7 @@
 
 export type Environment = 'Production (US-East)' | 'Staging (EU-Central)' | 'DR-Cluster (AP-South)';
 
-export type DatabaseEngine = 'PostgreSQL' | 'MySQL' | 'MongoDB' | 'SQL Server';
+export type DatabaseEngine = 'PostgreSQL' | 'MySQL' | 'MariaDB' | 'MongoDB' | 'SQL Server';
 
 export type NodeHealth = 'healthy' | 'warning' | 'critical' | 'offline';
 
@@ -85,7 +85,7 @@ export interface ServerNode {
   os: string;
   region: string;
   environment: string;
-  agentStatus: 'connected' | 'disconnected' | 'syncing';
+  agentStatus: 'connected' | 'disconnected' | 'syncing' | 'pending';
   agentVersion: string;
   lastHeartbeat: string;
   cpuCores: number;

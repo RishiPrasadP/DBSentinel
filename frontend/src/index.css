@@ -4,13 +4,16 @@
 
 @layer base {
   :root {
+    color-scheme: light;
+
+    /* Hex tokens */
     --bg-base: #F5F7FB;
     --bg-sidebar: #FFFFFF;
     --bg-card: #FFFFFF;
     --bg-subtle: #F1F5F9;
-    --bg-hover: #F8FAFC;
-    --border-color: #E2E8F0;
-    --border-subtle: #EDF2F7;
+    --bg-hover: #E2E8F0;
+    --border-color: #CBD5E1;
+    --border-subtle: #E2E8F0;
     --color-primary: #2563EB;
     --color-primary-hover: #1D4ED8;
     --color-primary-subtle: #EFF6FF;
@@ -18,19 +21,42 @@
     --color-warning: #F59E0B;
     --color-critical: #EF4444;
     --text-primary: #0F172A;
-    --text-muted: #64748B;
-    --text-subtle: #94A3B8;
+    --text-muted: #475569;
+    --text-subtle: #64748B;
     --chart-grid: #E2E8F0;
     --chart-tooltip-bg: #FFFFFF;
     --chart-tooltip-border: #CBD5E1;
+
+    /* RGB channel tokens for Tailwind <alpha-value> opacity support */
+    --bg-base-rgb: 245 247 251;
+    --bg-sidebar-rgb: 255 255 255;
+    --bg-card-rgb: 255 255 255;
+    --bg-subtle-rgb: 241 245 249;
+    --bg-hover-rgb: 226 232 240;
+    --border-color-rgb: 203 213 225;
+    --border-subtle-rgb: 226 232 240;
+    --color-primary-rgb: 37 99 235;
+    --color-primary-hover-rgb: 29 78 216;
+    --color-primary-subtle-rgb: 239 246 255;
+    --color-success-rgb: 16 185 129;
+    --color-warning-rgb: 245 158 11;
+    --color-critical-rgb: 239 68 68;
+    --text-primary-rgb: 15 23 42;
+    --text-muted-rgb: 71 85 105;
+    --text-subtle-rgb: 100 116 139;
+    --input-bg-rgb: 255 255 255;
+    --input-border-rgb: 203 213 225;
   }
 
   .dark {
+    color-scheme: dark;
+
+    /* Hex tokens */
     --bg-base: #0B1220;
     --bg-sidebar: #101A2A;
     --bg-card: #151F30;
     --bg-subtle: #1C283E;
-    --bg-hover: #192438;
+    --bg-hover: #223049;
     --border-color: #253247;
     --border-subtle: #1E293B;
     --color-primary: #3B82F6;
@@ -45,6 +71,26 @@
     --chart-grid: #1E293B;
     --chart-tooltip-bg: #151F30;
     --chart-tooltip-border: #253247;
+
+    /* RGB channel tokens for Tailwind <alpha-value> opacity support */
+    --bg-base-rgb: 11 18 32;
+    --bg-sidebar-rgb: 16 26 42;
+    --bg-card-rgb: 21 31 48;
+    --bg-subtle-rgb: 28 40 62;
+    --bg-hover-rgb: 34 48 73;
+    --border-color-rgb: 37 50 71;
+    --border-subtle-rgb: 30 41 59;
+    --color-primary-rgb: 59 130 246;
+    --color-primary-hover-rgb: 96 165 250;
+    --color-primary-subtle-rgb: 30 58 138;
+    --color-success-rgb: 16 185 129;
+    --color-warning-rgb: 245 158 11;
+    --color-critical-rgb: 239 68 68;
+    --text-primary-rgb: 241 245 249;
+    --text-muted-rgb: 148 163 184;
+    --text-subtle-rgb: 100 116 139;
+    --input-bg-rgb: 15 23 42;
+    --input-border-rgb: 46 63 92;
   }
 
   html, body {
@@ -56,6 +102,21 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  /* Native form controls inherit theme scheme and legible colors */
+  input, select, textarea {
+    color: var(--text-primary);
+  }
+
+  .dark select option {
+    background-color: #151F30;
+    color: #F1F5F9;
+  }
+
+  select option {
+    background-color: #FFFFFF;
+    color: #0F172A;
   }
 
   .tabular-nums {
@@ -101,7 +162,7 @@
 /* Animations */
 @keyframes slideIn {
   from {
-    transform: translateY(12px);
+    transform: translateY(10px);
     opacity: 0;
   }
   to {
@@ -111,7 +172,45 @@
 }
 
 .animate-slide-in {
-  animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: slideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.18s ease-out forwards;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-modal-in {
+  animation: modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+
+.animate-shake {
+  animation: shake 0.35s ease-in-out;
 }
 
 @keyframes pulseSubtle {
@@ -128,90 +227,73 @@
 }
 
 /* ==========================================================================
-   PART 2: MORPHISM-BASED DESIGN SYSTEM (Glass, Neumorphism, Clay, Gradients)
+   MORPHISM-BASED DESIGN SYSTEM (Usability-first, high contrast)
    ========================================================================== */
 
-/* 1. Glassmorphism */
+/* Opaque, high-contrast modal dialog surface with subtle border sheen */
+.modal-surface {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow:
+    0 24px 60px -12px rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgba(15, 23, 42, 0.04);
+}
+
+.dark .modal-surface {
+  background-color: #151F30;
+  border: 1px solid #2D3E58;
+  box-shadow:
+    0 24px 64px -12px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Subtle glassmorphism for auth panels & floating popovers */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(226, 232, 240, 0.8);
+  border: 1px solid rgba(203, 213, 225, 0.85);
   box-shadow: 0 8px 32px 0 rgba(15, 23, 42, 0.08);
 }
 
 .dark .glass-panel {
-  background: rgba(21, 31, 48, 0.75);
+  background: rgba(21, 31, 48, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(37, 50, 71, 0.8);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(45, 62, 88, 0.85);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.45);
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  border: 1px solid rgba(203, 213, 225, 0.9);
 }
 
 .dark .glass-card {
-  background: rgba(21, 31, 48, 0.85);
+  background: rgba(21, 31, 48, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(37, 50, 71, 0.9);
+  border: 1px solid rgba(45, 62, 88, 0.9);
 }
 
-/* 2. Neumorphism */
-.neumorphic-inset {
-  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.06), inset -2px -2px 5px rgba(255, 255, 255, 0.8);
-}
-
-.dark .neumorphic-inset {
-  box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.45), inset -2px -2px 5px rgba(255, 255, 255, 0.04);
-}
-
-.neumorphic-convex {
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.06), -3px -3px 6px rgba(255, 255, 255, 0.9);
-}
-
-.dark .neumorphic-convex {
-  box-shadow: 3px 3px 8px rgba(0, 0, 0, 0.5), -3px -3px 8px rgba(255, 255, 255, 0.03);
-}
-
-/* 3. Claymorphism */
-.clay-pill {
-  border-radius: 9999px;
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.6),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.08),
-    0 4px 6px -1px rgba(0, 0, 0, 0.1);
-}
-
-.dark .clay-pill {
-  border-radius: 9999px;
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.12),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.4),
-    0 4px 8px -1px rgba(0, 0, 0, 0.3);
-}
-
-/* 4. Gradients */
+/* Gradients */
 .gradient-primary-btn {
-  background: linear-gradient(135deg, #2563EB 0%, #4F46E5 50%, #3B82F6 100%);
+  background: linear-gradient(135deg, #2563EB 0%, #3B82F6 100%);
   color: #FFFFFF;
-  box-shadow: 0 4px 14px 0 rgba(37, 99, 235, 0.35);
+  box-shadow: 0 4px 12px 0 rgba(37, 99, 235, 0.28);
   transition: all 0.2s ease;
 }
 
-.gradient-primary-btn:hover {
-  background: linear-gradient(135deg, #1D4ED8 0%, #4338CA 50%, #2563EB 100%);
-  box-shadow: 0 6px 18px 0 rgba(37, 99, 235, 0.45);
+.gradient-primary-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%);
+  box-shadow: 0 6px 16px 0 rgba(37, 99, 235, 0.38);
   transform: translateY(-1px);
 }
 
 .gradient-health-pill {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(20, 184, 166, 0.15) 100%);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(20, 184, 166, 0.14) 100%);
   border: 1px solid rgba(16, 185, 129, 0.3);
   color: #10B981;
 }

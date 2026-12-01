@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTelemetry } from '@/hooks/useTelemetry';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { ModalLayout, ModalHeader, ModalFooter, FormSelect } from '@/components/ui';
 import {
   ResponsiveContainer,
   LineChart,
@@ -290,56 +291,50 @@ export const LiveMonitoringPage: React.FC = () => {
           </div>
 
           {/* Refresh Interval */}
-          <div className="relative">
-            <select
-              aria-label="Refresh Interval"
-              value={refreshInterval}
-              onChange={(e) => setRefreshInterval(Number(e.target.value))}
-              className="bg-surface-container-low border border-outline-variant/40 rounded-lg pl-3 pr-7 py-1.5 font-label-md text-xs text-on-surface focus:outline-none appearance-none cursor-pointer"
-            >
-              <option value={1}>1s refresh</option>
-              <option value={5}>5s refresh</option>
-              <option value={30}>30s refresh</option>
-            </select>
-            <span className="material-symbols-outlined text-outline pointer-events-none absolute right-2 top-2 text-[14px]">
-              expand_more
-            </span>
+          <div className="w-32">
+            <FormSelect
+              compact
+              ariaLabel="Refresh Interval"
+              value={String(refreshInterval)}
+              onChange={(v) => setRefreshInterval(Number(v))}
+              options={[
+                { value: '1', label: '1s refresh' },
+                { value: '5', label: '5s refresh' },
+                { value: '30', label: '30s refresh' },
+              ]}
+            />
           </div>
 
           {/* Server Selector */}
-          <div className="relative">
-            <select
-              aria-label="Server Node Selector"
+          <div className="w-48">
+            <FormSelect
+              compact
+              ariaLabel="Server Node Selector"
               value={selectedServer}
-              onChange={(e) => setSelectedServer(e.target.value)}
-              className="bg-surface-container-low border border-outline-variant/40 rounded-lg pl-3 pr-7 py-1.5 font-label-md text-xs text-on-surface focus:outline-none appearance-none cursor-pointer"
-            >
-              <option>All Servers (48)</option>
-              <option>prod-aurora-primary-01</option>
-              <option>prod-pg-us-east-cluster</option>
-              <option>edge-redis-stream-09</option>
-            </select>
-            <span className="material-symbols-outlined text-outline pointer-events-none absolute right-2 top-2 text-[14px]">
-              dns
-            </span>
+              onChange={setSelectedServer}
+              options={[
+                { value: 'All Servers (48)', label: 'All Servers (48)' },
+                { value: 'prod-aurora-primary-01', label: 'prod-aurora-primary-01' },
+                { value: 'prod-pg-us-east-cluster', label: 'prod-pg-us-east-cluster' },
+                { value: 'edge-redis-stream-09', label: 'edge-redis-stream-09' },
+              ]}
+            />
           </div>
 
           {/* Database Engine Selector */}
-          <div className="relative">
-            <select
-              aria-label="Database Engine"
+          <div className="w-44">
+            <FormSelect
+              compact
+              ariaLabel="Database Engine"
               value={selectedEngine}
-              onChange={(e) => setSelectedEngine(e.target.value)}
-              className="bg-surface-container-low border border-outline-variant/40 rounded-lg pl-3 pr-7 py-1.5 font-label-md text-xs text-on-surface focus:outline-none appearance-none cursor-pointer"
-            >
-              <option>All Engines</option>
-              <option>PostgreSQL 16.2</option>
-              <option>MySQL 8.4 Enterprise</option>
-              <option>MongoDB Sharded</option>
-            </select>
-            <span className="material-symbols-outlined text-outline pointer-events-none absolute right-2 top-2 text-[14px]">
-              tune
-            </span>
+              onChange={setSelectedEngine}
+              options={[
+                { value: 'All Engines', label: 'All Engines' },
+                { value: 'PostgreSQL 16.2', label: 'PostgreSQL 16.2' },
+                { value: 'MySQL 8.4 Enterprise', label: 'MySQL 8.4 Enterprise' },
+                { value: 'MongoDB Sharded', label: 'MongoDB Sharded' },
+              ]}
+            />
           </div>
 
           {/* Time Range Pills */}
@@ -373,9 +368,9 @@ export const LiveMonitoringPage: React.FC = () => {
 
       {/* Snapshot Notification Toast */}
       {snapshotBanner && (
-        <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs flex items-center justify-between animate-fade-in">
+        <div className="p-3 bg-emerald-500/12 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-300 text-xs flex items-center justify-between animate-fade-in">
           <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-emerald-600">check_circle</span>
+            <span className="material-symbols-outlined text-emerald-500">check_circle</span>
             <span>
               <strong>Telemetry Snapshot Recorded:</strong> System telemetry frame saved at {current.time} (Active connections: {current.activeConnections}, Latency: {current.p95Latency}ms).
             </span>
@@ -1013,91 +1008,90 @@ export const LiveMonitoringPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Query Execution Plan (EXPLAIN ANALYZE) Modal matching Stitch design */}
-      {explainModalOpen && selectedRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="bg-surface-container-lowest rounded-xl max-w-2xl w-full shadow-2xl border border-surface-container overflow-hidden animate-fade-in">
-            {/* Modal Header */}
-            <div className="p-4 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-secondary">account_tree</span>
-                <div>
-                  <h3 className="font-title-sm text-sm text-primary font-bold">
-                    Query Execution Plan (EXPLAIN ANALYZE)
-                  </h3>
-                  <span className="font-code-inline text-xs text-outline">
-                    Digest: {selectedRecord.id} • PID: {selectedRecord.pid}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setExplainModalOpen(false)}
-                className="w-8 h-8 rounded flex items-center justify-center text-outline hover:text-on-surface hover:bg-surface-container"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
+      {/* Query Execution Plan (EXPLAIN ANALYZE) Modal */}
+      <ModalLayout
+        isOpen={Boolean(explainModalOpen && selectedRecord)}
+        onClose={() => setExplainModalOpen(false)}
+        maxWidthClass="max-w-2xl"
+        ariaLabel="Query Execution Plan"
+      >
+        <ModalHeader
+          title="Query Execution Plan (EXPLAIN ANALYZE)"
+          subtitle={
+            selectedRecord
+              ? `Digest: ${selectedRecord.id} • PID: ${selectedRecord.pid}`
+              : ''
+          }
+          icon="account_tree"
+          onClose={() => setExplainModalOpen(false)}
+        />
 
-            {/* Tree View Terminal in Deep Primary Container */}
-            <div className="p-5 space-y-2 font-code-inline text-xs bg-primary text-on-primary max-h-96 overflow-y-auto leading-relaxed">
-              <div className="text-secondary-fixed-dim">
+        {selectedRecord && (
+          <div className="p-5 sm:p-6 overflow-y-auto flex-1 min-h-0">
+            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-slate-100 space-y-2 leading-relaxed overflow-x-auto">
+              <div className="text-sky-300">
                 {selectedRecord.explainTree.hashAggregate}
               </div>
-              <div className="pl-4 text-on-primary">
+              <div className="pl-4 text-slate-200">
                 {selectedRecord.explainTree.output}
               </div>
-              <div className="pl-4 text-error font-bold flex items-center gap-2">
+              <div className="pl-4 text-rose-400 font-bold flex flex-wrap items-center gap-2">
                 <span>{selectedRecord.explainTree.nestedLoop}</span>
-                <span className="bg-error/30 px-1 py-0.5 rounded text-white text-[10px]">
+                <span className="bg-rose-500/25 border border-rose-500/40 px-1.5 py-0.5 rounded text-rose-200 text-[10px]">
                   High Cost
                 </span>
               </div>
-              <div className="pl-8 text-on-primary-container">
+              <div className="pl-8 text-amber-300">
                 {selectedRecord.explainTree.seqScan}
               </div>
-              <div className="pl-12 text-outline-variant">
+              <div className="pl-12 text-slate-400">
                 {selectedRecord.explainTree.filter}
               </div>
-              <div className="pl-8 text-secondary-fixed">
+              <div className="pl-8 text-emerald-300">
                 {selectedRecord.explainTree.indexScan}
               </div>
-              <div className="pl-12 text-outline-variant">
+              <div className="pl-12 text-slate-400">
                 {selectedRecord.explainTree.indexCond}
               </div>
 
-              <div className="mt-4 pt-3 border-t border-primary-container text-xs font-sans text-surface-variant">
-                <strong>Advisor Suggestion:</strong> {selectedRecord.explainTree.suggestion}
+              <div className="mt-4 pt-3 border-t border-slate-800 text-xs font-sans text-slate-300">
+                <strong className="text-white">Advisor Suggestion:</strong>{' '}
+                {selectedRecord.explainTree.suggestion}
               </div>
             </div>
+          </div>
+        )}
 
-            {/* Modal Footer */}
-            <div className="p-3 bg-surface-container-low flex justify-end gap-2">
+        <ModalFooter
+          rightContent={
+            <>
               <button
                 type="button"
                 onClick={() => setExplainModalOpen(false)}
-                className="px-3.5 py-1.5 rounded bg-surface-container text-on-surface font-title-sm text-xs font-semibold hover:bg-surface-container-high transition-colors"
+                className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-theme-text text-xs font-semibold transition-colors"
               >
                 Dismiss
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  addToast(
-                    'Index Recommendation Applied',
-                    `DDL optimization queued for query ${selectedRecord.id}.`,
-                    'success'
-                  );
+                  if (selectedRecord) {
+                    addToast(
+                      'Index Recommendation Applied',
+                      `DDL optimization queued for query ${selectedRecord.id}.`,
+                      'success'
+                    );
+                  }
                   setExplainModalOpen(false);
                 }}
-                className="px-3.5 py-1.5 rounded bg-blue-600 text-white font-semibold text-xs shadow-xs hover:bg-blue-700 transition-colors"
+                className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold text-xs shadow-xs hover:bg-blue-700 transition-colors"
               >
                 Apply Index Recommendation
               </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          }
+        />
+      </ModalLayout>
     </div>
   );
 };

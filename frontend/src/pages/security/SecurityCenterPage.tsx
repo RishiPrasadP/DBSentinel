@@ -71,7 +71,7 @@ export const SecurityCenterPage: React.FC = () => {
         title="Database Security &amp; Threat Posture"
         subtitle="Exposure indicators, privilege escalations, unauthorized query bursts, and automated cipher compliance"
         badge={
-          <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
+          <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 text-xs font-semibold border border-emerald-500/30">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             Security Score: 94 / 100 (Hardened)
           </span>
@@ -86,7 +86,7 @@ export const SecurityCenterPage: React.FC = () => {
             <span className="font-label-md text-xs text-on-surface-variant font-semibold uppercase tracking-wider">
               Public Exposure
             </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-healthy">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-healthy">
               <span className="material-symbols-outlined text-[18px]">cloud_off</span>
             </div>
           </div>
@@ -105,7 +105,7 @@ export const SecurityCenterPage: React.FC = () => {
             <span className="font-label-md text-xs text-on-surface-variant font-semibold uppercase tracking-wider">
               Failed Logins (24h)
             </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-secondary">
+            <div className="w-8 h-8 rounded-lg bg-blue-500/12 border border-blue-500/25 flex items-center justify-center text-secondary">
               <span className="material-symbols-outlined text-[18px]">lock_clock</span>
             </div>
           </div>
@@ -124,7 +124,7 @@ export const SecurityCenterPage: React.FC = () => {
             <span className="font-label-md text-xs text-on-surface-variant font-semibold uppercase tracking-wider">
               Superuser Grants
             </span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-warning">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/12 border border-amber-500/25 flex items-center justify-center text-warning">
               <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
             </div>
           </div>
@@ -143,7 +143,7 @@ export const SecurityCenterPage: React.FC = () => {
             <span className="font-label-md text-xs text-on-surface-variant font-semibold uppercase tracking-wider">
               CVE Status
             </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-healthy">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-healthy">
               <span className="material-symbols-outlined text-[18px]">verified</span>
             </div>
           </div>

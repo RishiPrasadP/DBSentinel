@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { useToast } from '@/context/ToastContext';
+import { ModalLayout, ModalHeader, ModalFooter } from '@/components/ui';
 
 interface AgentInfo {
   id: string;
@@ -57,7 +59,10 @@ const mockAgentList: AgentInfo[] = [
 ];
 
 export const AgentsPage: React.FC = () => {
+  const { addToast } = useToast();
   const [showTokenModal, setShowTokenModal] = useState(false);
+  const [revealToken, setRevealToken] = useState(false);
+  const rawToken = 'dbs_agt_tok_8492048f7b2c';
 
   return (
     <div className="space-y-6">
@@ -65,7 +70,7 @@ export const AgentsPage: React.FC = () => {
         title="Monitoring Agents"
         subtitle="Manage zero-overhead eBPF agents deployed across database cluster host nodes"
         badge={
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
             All 4 Agents Operational
           </span>
         }
@@ -73,20 +78,20 @@ export const AgentsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowTokenModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-secondary text-on-secondary rounded-lg font-title-sm text-xs font-semibold shadow-xs hover:bg-secondary-container transition-all"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-all"
           >
             <span className="material-symbols-outlined text-[16px]">key</span>
-            Register New Agent
+            <span>Register New Agent</span>
           </button>
         }
       />
 
-      <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-theme-card border border-theme-border rounded-xl shadow-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-outline-variant/30 text-outline uppercase tracking-wider font-semibold text-[11px] bg-surface-container-low/40">
-                <th className="py-2.5 px-4">Agent Name & ID</th>
+              <tr className="border-b border-theme-border text-theme-muted uppercase tracking-wider font-semibold text-[11px] bg-theme-base">
+                <th className="py-2.5 px-4">Agent Name &amp; ID</th>
                 <th className="py-2.5 px-4">Server Host</th>
                 <th className="py-2.5 px-4">Agent Version</th>
                 <th className="py-2.5 px-4">OS Platform</th>
@@ -95,23 +100,23 @@ export const AgentsPage: React.FC = () => {
                 <th className="py-2.5 px-4 text-right">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline-variant/20">
+            <tbody className="divide-y divide-theme-border">
               {mockAgentList.map((agt) => (
-                <tr key={agt.id} className="hover:bg-surface-container-low/50 transition-colors">
-                  <td className="py-3 px-4 font-bold text-on-surface">
+                <tr key={agt.id} className="hover:bg-theme-subtle/50 transition-colors">
+                  <td className="py-3 px-4 font-bold text-theme-text">
                     <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-secondary text-[18px]">
+                      <span className="material-symbols-outlined text-blue-500 text-[18px]">
                         memory
                       </span>
                       <span>{agt.name}</span>
                     </div>
-                    <span className="font-mono text-[10px] text-outline">{agt.id}</span>
+                    <span className="font-mono text-[10px] text-theme-muted">{agt.id}</span>
                   </td>
-                  <td className="py-3 px-4 font-mono text-on-surface-variant">{agt.server}</td>
-                  <td className="py-3 px-4 text-on-surface font-semibold">{agt.version}</td>
-                  <td className="py-3 px-4 text-on-surface-variant">{agt.os}</td>
-                  <td className="py-3 px-4 font-semibold text-on-surface">{agt.dbCount} engines</td>
-                  <td className="py-3 px-4 text-outline tabular-nums">{agt.heartbeat}</td>
+                  <td className="py-3 px-4 font-mono text-theme-muted">{agt.server}</td>
+                  <td className="py-3 px-4 text-theme-text font-semibold">{agt.version}</td>
+                  <td className="py-3 px-4 text-theme-muted">{agt.os}</td>
+                  <td className="py-3 px-4 font-semibold text-theme-text">{agt.dbCount} engines</td>
+                  <td className="py-3 px-4 text-theme-muted tabular-nums">{agt.heartbeat}</td>
                   <td className="py-3 px-4 text-right">
                     <StatusBadge status={agt.status} />
                   </td>
@@ -122,32 +127,87 @@ export const AgentsPage: React.FC = () => {
         </div>
       </div>
 
-      {showTokenModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xl p-6">
-            <h3 className="font-headline-md text-base font-bold text-on-surface mb-2">
-              Agent Installation Instructions
-            </h3>
-            <p className="text-xs text-on-surface-variant mb-4">
-              Execute this command on your database server to install and register the eBPF monitoring daemon.
-            </p>
+      <ModalLayout
+        isOpen={showTokenModal}
+        onClose={() => {
+          setRevealToken(false);
+          setShowTokenModal(false);
+        }}
+        maxWidthClass="max-w-lg"
+        ariaLabel="Agent Installation Instructions"
+      >
+        <ModalHeader
+          title="Agent Installation Instructions"
+          subtitle="Deploy the read-only eBPF telemetry collector on your server host"
+          icon="key"
+          onClose={() => {
+            setRevealToken(false);
+            setShowTokenModal(false);
+          }}
+        />
 
-            <pre className="p-3 bg-surface-container-low rounded-lg font-mono text-[11px] text-primary overflow-x-auto border border-outline-variant/30 mb-4">
-              curl -sSL https://get.dbsentinel.internal/install.sh | sudo bash -s -- --token dbs_agt_tok_8492048 --endpoint https://telemetry.dbsentinel.internal
-            </pre>
-
-            <div className="flex justify-end gap-2">
+        <div className="p-5 sm:p-6 space-y-4 text-xs overflow-y-auto">
+          <div className="p-3 rounded-xl bg-theme-base border border-theme-border space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-theme-muted">
+                Scoped Agent Secret
+              </span>
               <button
                 type="button"
-                onClick={() => setShowTokenModal(false)}
-                className="px-3.5 py-1.5 rounded-lg bg-secondary text-on-secondary font-semibold text-xs"
+                onClick={() => setRevealToken((v) => !v)}
+                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
               >
-                Done
+                <span className="material-symbols-outlined text-[14px]">
+                  {revealToken ? 'visibility_off' : 'visibility'}
+                </span>
+                <span>{revealToken ? 'Mask' : 'Reveal'}</span>
               </button>
             </div>
+            <div className="font-mono text-xs text-theme-text bg-theme-card border border-theme-border px-3 py-2 rounded-lg">
+              {revealToken ? rawToken : 'dbs_agt_tok_••••••••••••'}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-theme-text">Shell Installer</span>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(
+                    `curl -sSL https://get.dbsentinel.internal/install.sh | sudo bash -s -- --token ${rawToken} --endpoint https://telemetry.dbsentinel.internal`
+                  );
+                  addToast('Copied Command', 'Installer command copied to clipboard.', 'info');
+                }}
+                className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1"
+              >
+                <span className="material-symbols-outlined text-[14px]">content_copy</span>
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre className="p-3 bg-theme-base rounded-xl font-mono text-[11px] text-slate-800 dark:text-sky-300 overflow-x-auto border border-theme-border leading-relaxed">
+              {`curl -sSL https://get.dbsentinel.internal/install.sh | sudo bash -s -- --token ${
+                revealToken ? rawToken : '<AGENT_SECRET>'
+              } --endpoint https://telemetry.dbsentinel.internal`}
+            </pre>
           </div>
         </div>
-      )}
+
+        <ModalFooter
+          rightContent={
+            <button
+              type="button"
+              onClick={() => {
+                setRevealToken(false);
+                setShowTokenModal(false);
+              }}
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs"
+            >
+              Done
+            </button>
+          }
+        />
+      </ModalLayout>
     </div>
   );
 };

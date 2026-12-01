@@ -71,7 +71,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
       {/* Persistent Sidebar */}
       <aside
-        className={`fixed left-0 top-0 h-full bg-theme-sidebar border-r border-theme-border z-50 flex flex-col justify-between transition-all duration-300 ease-in-out select-none ${
+        className={`fixed left-0 top-0 h-full bg-theme-sidebar border-r border-theme-border z-40 lg:z-30 flex flex-col justify-between transition-all duration-300 ease-in-out select-none ${
           collapsed ? 'w-[72px]' : 'w-[260px]'
         } ${
           mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'

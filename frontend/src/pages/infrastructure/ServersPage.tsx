@@ -5,121 +5,205 @@ import { mockServers, mockDatabases } from '@/services/mock/mockData';
 import { ServerNode } from '@/types';
 import { useToast } from '@/context/ToastContext';
 import { AddServerWizard } from '@/components/wizards/AddServerWizard';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  ConfirmationDialog,
+  FormField,
+  FormSelect,
+  StatusIndicator,
+} from '@/components/ui';
 
 export const ServersPage: React.FC = () => {
   const { addToast } = useToast();
   const [servers, setServers] = useState<ServerNode[]>(mockServers);
-  const [selectedServer, setSelectedServer] = useState<ServerNode>(mockServers[0]);
+  const [selectedServerId, setSelectedServerId] = useState<string>(mockServers[0]?.id || '');
   const [envFilter, setEnvFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
-  const [showAddModal, setShowAddModal] = useState(false);
 
-  // Form state
-  const [newHostname, setNewHostname] = useState('');
-  const [newIp, setNewIp] = useState('');
-  const [newRegion, setNewRegion] = useState('us-east-1 (N. Virginia)');
-  const [newEnv, setNewEnv] = useState('Production (US-East)');
+  // Modals
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showCollectorModal, setShowCollectorModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  // Edit Server state
+  const [editHostname, setEditHostname] = useState('');
+  const [editIp, setEditIp] = useState('');
+  const [editRegion, setEditRegion] = useState('');
+  const [editEnv, setEditEnv] = useState('Production');
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+
+  // Collector Modal state
+  const [revealToken, setRevealToken] = useState(false);
+  const [probingCollector, setProbingCollector] = useState(false);
 
   const filteredServers = servers.filter((s) => {
-    if (envFilter !== 'all' && !s.environment.toLowerCase().includes(envFilter.toLowerCase())) return false;
-    if (healthFilter !== 'all' && s.health.toLowerCase() !== healthFilter.toLowerCase()) return false;
+    if (envFilter !== 'all' && !s.environment.toLowerCase().includes(envFilter.toLowerCase())) {
+      return false;
+    }
+    if (healthFilter !== 'all' && s.health.toLowerCase() !== healthFilter.toLowerCase()) {
+      return false;
+    }
     return true;
   });
 
-  const handleAddServer = (e: React.FormEvent) => {
-    e.preventDefault();
-    const created: ServerNode = {
-      id: `srv-${Date.now().toString().slice(-4)}`,
-      hostname: newHostname || `prod-node-${servers.length + 1}`,
-      ipAddress: newIp || `10.142.18.${servers.length + 50}`,
-      os: 'Ubuntu 24.04 LTS (Kernel 6.8)',
-      region: newRegion,
-      environment: newEnv,
-      agentStatus: 'connected',
-      agentVersion: 'v2.4.1-rc',
-      lastHeartbeat: '1s ago',
-      cpuCores: 32,
-      totalMemoryGb: 128,
-      databaseCount: 3,
-      health: 'healthy',
-      cpuUsagePercent: 24.5,
-      ramUsagePercent: 48.0,
-      diskUsagePercent: 39.2,
-    };
-    setServers([created, ...servers]);
-    setSelectedServer(created);
-    setShowAddModal(false);
-    setNewHostname('');
-    setNewIp('');
-    addToast('Server Host Registered', `Node ${created.hostname} (${created.ipAddress}) joined cluster.`, 'success');
+  const selectedServer =
+    servers.find((s) => s.id === selectedServerId) || filteredServers[0] || servers[0];
+
+  const isServerMonitored =
+    selectedServer &&
+    selectedServer.agentStatus !== 'pending' &&
+    selectedServer.agentStatus !== 'disconnected' &&
+    selectedServer.health !== 'offline';
+
+  const associatedDatabases = selectedServer
+    ? mockDatabases.filter(
+        (db) =>
+          db.serverId === selectedServer.id || db.serverHostname === selectedServer.hostname
+      )
+    : [];
+
+  const openEditModal = () => {
+    if (!selectedServer) return;
+    setEditHostname(selectedServer.hostname);
+    setEditIp(selectedServer.ipAddress);
+    setEditRegion(selectedServer.region);
+    setEditEnv(selectedServer.environment);
+    setEditErrors({});
+    setShowEditModal(true);
   };
 
-  // Associated databases for selected server
-  const associatedDatabases = mockDatabases.filter(
-    (db) => db.serverId === selectedServer.id || db.serverHostname === selectedServer.hostname
-  );
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!editHostname.trim()) errs.hostname = 'Hostname is required.';
+    if (!editIp.trim()) errs.ip = 'IP address is required.';
+    setEditErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    setServers((prev) =>
+      prev.map((s) =>
+        s.id === selectedServer.id
+          ? {
+              ...s,
+              hostname: editHostname.trim(),
+              ipAddress: editIp.trim(),
+              region: editRegion.trim() || s.region,
+              environment: editEnv,
+            }
+          : s
+      )
+    );
+    setShowEditModal(false);
+    addToast('Server Updated', `Updated host configuration for ${editHostname}.`, 'success');
+  };
+
+  const handleDeleteServer = () => {
+    if (!selectedServer) return;
+    const removedHostname = selectedServer.hostname;
+    const remaining = servers.filter((s) => s.id !== selectedServer.id);
+    setServers(remaining);
+    setSelectedServerId(remaining[0]?.id || '');
+    setShowDeleteConfirm(false);
+    addToast('Server Removed', `${removedHostname} has been removed from fleet monitoring.`, 'info');
+  };
+
+  const handleVerifyCollector = () => {
+    if (!selectedServer) return;
+    setProbingCollector(true);
+    setTimeout(() => {
+      setServers((prev) =>
+        prev.map((s) =>
+          s.id === selectedServer.id
+            ? {
+                ...s,
+                agentStatus: 'connected',
+                health: 'healthy',
+                lastHeartbeat: 'Just now',
+                cpuUsagePercent: s.cpuUsagePercent || 19.4,
+                ramUsagePercent: s.ramUsagePercent || 42.1,
+                diskUsagePercent: s.diskUsagePercent || 29.0,
+              }
+            : s
+        )
+      );
+      setProbingCollector(false);
+      addToast(
+        'Collector Connected',
+        `Verified active heartbeat from ${selectedServer.hostname}.`,
+        'success'
+      );
+    }, 650);
+  };
+
+  const onlineCount = servers.filter(
+    (s) => s.agentStatus === 'connected' && s.health === 'healthy'
+  ).length;
+  const warningCount = servers.filter((s) => s.health === 'warning').length;
+  const offlineOrCriticalCount = servers.filter(
+    (s) => s.health === 'critical' || s.health === 'offline' || s.agentStatus === 'pending'
+  ).length;
 
   return (
     <div className="space-y-6">
-      {/* Page Header matching Stitch design */}
+      {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="font-label-xs text-[11px] uppercase tracking-wider text-secondary bg-secondary-fixed px-2 py-0.5 rounded font-bold">
+            <span className="text-[11px] uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-500/12 border border-blue-500/25 px-2 py-0.5 rounded font-bold">
               Infrastructure Fleet
             </span>
-            <span className="font-code-inline text-xs text-outline">
-              48 Nodes Monitored
+            <span className="font-mono text-xs text-theme-muted">
+              {servers.length} Nodes Registered
             </span>
           </div>
-          <h1 className="font-headline-lg text-2xl lg:text-3xl font-bold text-primary tracking-tight">
+          <h1 className="text-2xl lg:text-3xl font-bold text-theme-text tracking-tight">
             Servers
           </h1>
-          <p className="font-body-md text-xs text-on-surface-variant mt-0.5">
-            Manage monitored database host servers, agent connectivity, and hardware health.
+          <p className="text-xs text-theme-muted mt-0.5">
+            Manage monitored database host servers, collector connectivity, and hardware health.
           </p>
         </div>
 
         {/* Filter Controls & Add Server */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <select
-              aria-label="Filter by Environment"
+          <div className="w-44">
+            <FormSelect
+              compact
+              ariaLabel="Filter by Environment"
               value={envFilter}
-              onChange={(e) => setEnvFilter(e.target.value)}
-              className="bg-surface-container-lowest border border-outline-variant/40 shadow-xs rounded-lg pl-3 pr-8 py-2 font-body-sm text-xs text-on-surface focus:outline-none cursor-pointer appearance-none"
-            >
-              <option value="all">All Environments</option>
-              <option value="production">Production</option>
-              <option value="staging">Staging</option>
-              <option value="dr">DR-Cluster</option>
-            </select>
-            <span className="material-symbols-outlined text-outline pointer-events-none absolute right-2.5 top-2 text-[18px]">
-              expand_more
-            </span>
+              onChange={setEnvFilter}
+              options={[
+                { value: 'all', label: 'All Environments' },
+                { value: 'production', label: 'Production' },
+                { value: 'staging', label: 'Staging' },
+                { value: 'dr', label: 'DR-Cluster' },
+              ]}
+            />
           </div>
 
-          <div className="relative">
-            <select
-              aria-label="Filter by Health Status"
+          <div className="w-40">
+            <FormSelect
+              compact
+              ariaLabel="Filter by Health Status"
               value={healthFilter}
-              onChange={(e) => setHealthFilter(e.target.value)}
-              className="bg-surface-container-lowest border border-outline-variant/40 shadow-xs rounded-lg pl-3 pr-8 py-2 font-body-sm text-xs text-on-surface focus:outline-none cursor-pointer appearance-none"
-            >
-              <option value="all">All Statuses</option>
-              <option value="healthy">Healthy</option>
-              <option value="warning">Warning</option>
-              <option value="critical">Critical</option>
-            </select>
-            <span className="material-symbols-outlined text-outline pointer-events-none absolute right-2.5 top-2 text-[18px]">
-              expand_more
-            </span>
+              onChange={setHealthFilter}
+              options={[
+                { value: 'all', label: 'All Statuses' },
+                { value: 'healthy', label: 'Healthy' },
+                { value: 'warning', label: 'Warning' },
+                { value: 'critical', label: 'Critical' },
+                { value: 'offline', label: 'Offline / Pending' },
+              ]}
+            />
           </div>
 
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="bg-secondary hover:bg-secondary-container text-on-secondary px-4 py-2 rounded-lg shadow-xs font-title-sm text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">add</span>
             <span>Add Server</span>
@@ -127,316 +211,601 @@ export const ServersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Top Summary Strip (4 KPI Bento Cards) */}
+      {/* Top Summary Strip (4 KPI Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Card 1: Total Servers */}
-        <div className="bg-surface-container-lowest rounded-xl p-5 border border-outline-variant/40 shadow-xs flex items-center justify-between hover:shadow-md transition-shadow">
+        <div className="bg-theme-card rounded-xl p-5 border border-theme-border shadow-card flex items-center justify-between">
           <div className="flex flex-col gap-1">
-            <span className="font-label-md text-xs text-on-surface-variant font-semibold">Total Servers</span>
-            <span className="font-metric-display text-2xl text-on-surface font-bold leading-none">48</span>
-            <span className="font-body-sm text-[11px] text-outline">Across 4 cloud regions</span>
+            <span className="text-xs text-theme-muted font-semibold">Total Servers</span>
+            <span className="text-2xl text-theme-text font-bold leading-none tabular-nums">
+              {servers.length}
+            </span>
+            <span className="text-[11px] text-theme-muted">Registered host nodes</span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-surface-container-low flex items-center justify-center text-secondary">
+          <div className="w-11 h-11 rounded-xl bg-blue-500/12 border border-blue-500/25 flex items-center justify-center text-blue-500">
             <span className="material-symbols-outlined text-[24px]">dns</span>
           </div>
         </div>
 
-        {/* Card 2: Online & Healthy */}
-        <div className="bg-surface-container-lowest rounded-xl p-5 border border-outline-variant/40 shadow-xs flex items-center justify-between hover:shadow-md transition-shadow">
+        <div className="bg-theme-card rounded-xl p-5 border border-theme-border shadow-card flex items-center justify-between">
           <div className="flex flex-col gap-1">
-            <span className="font-label-md text-xs text-on-surface-variant font-semibold">Online &amp; Healthy</span>
-            <span className="font-metric-display text-2xl text-on-surface font-bold leading-none">45</span>
-            <span className="font-body-sm text-[11px] text-secondary font-semibold">93.8% fleet availability</span>
+            <span className="text-xs text-theme-muted font-semibold">Online &amp; Healthy</span>
+            <span className="text-2xl text-theme-text font-bold leading-none tabular-nums">
+              {onlineCount}
+            </span>
+            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+              {servers.length ? ((onlineCount / servers.length) * 100).toFixed(0) : 0}% fleet healthy
+            </span>
           </div>
-          <div className="relative w-11 h-11 flex items-center justify-center">
-            <svg className="w-11 h-11 -rotate-90 text-secondary" viewBox="0 0 36 36">
-              <circle className="text-surface-container" cx="18" cy="18" fill="none" r="15" stroke="currentColor" strokeWidth="3.5" />
-              <circle
-                cx="18"
-                cy="18"
-                fill="none"
-                r="15"
-                stroke="currentColor"
-                strokeDasharray="94.2"
-                strokeDashoffset="5.8"
-                strokeLinecap="round"
-                strokeWidth="3.5"
-              />
-            </svg>
-            <span className="material-symbols-outlined text-[16px] text-secondary absolute">check_circle</span>
+          <div className="w-11 h-11 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center text-emerald-500">
+            <span className="material-symbols-outlined text-[24px]">check_circle</span>
           </div>
         </div>
 
-        {/* Card 3: Degraded / Warning */}
-        <div className="bg-surface-container-lowest rounded-xl p-5 border border-outline-variant/40 shadow-xs flex items-center justify-between hover:shadow-md transition-shadow">
+        <div className="bg-theme-card rounded-xl p-5 border border-theme-border shadow-card flex items-center justify-between">
           <div className="flex flex-col gap-1">
-            <span className="font-label-md text-xs text-on-surface-variant font-semibold">Degraded / Warning</span>
-            <span className="font-metric-display text-2xl text-warning font-bold leading-none">2</span>
-            <span className="font-body-sm text-[11px] text-warning font-semibold">High CPU / Memory saturation</span>
+            <span className="text-xs text-theme-muted font-semibold">Degraded / Warning</span>
+            <span className="text-2xl text-amber-500 font-bold leading-none tabular-nums">
+              {warningCount}
+            </span>
+            <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+              High CPU / Memory saturation
+            </span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-amber-50 flex items-center justify-center text-warning">
+          <div className="w-11 h-11 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center text-amber-500">
             <span className="material-symbols-outlined text-[24px]">warning</span>
           </div>
         </div>
 
-        {/* Card 4: Offline / Critical */}
-        <div className="bg-surface-container-lowest rounded-xl p-5 border border-outline-variant/40 shadow-xs flex items-center justify-between hover:shadow-md transition-shadow">
+        <div className="bg-theme-card rounded-xl p-5 border border-theme-border shadow-card flex items-center justify-between">
           <div className="flex flex-col gap-1">
-            <span className="font-label-md text-xs text-on-surface-variant font-semibold">Offline / Critical</span>
-            <span className="font-metric-display text-2xl text-error font-bold leading-none">1</span>
-            <span className="font-body-sm text-[11px] text-error font-semibold">Agent heartbeat timeout</span>
+            <span className="text-xs text-theme-muted font-semibold">Offline / Pending</span>
+            <span className="text-2xl text-rose-500 font-bold leading-none tabular-nums">
+              {offlineOrCriticalCount}
+            </span>
+            <span className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
+              Awaiting collector or critical
+            </span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-red-50 flex items-center justify-center text-error">
+          <div className="w-11 h-11 rounded-xl bg-rose-500/12 border border-rose-500/25 flex items-center justify-center text-rose-500">
             <span className="material-symbols-outlined text-[24px]">error</span>
           </div>
         </div>
       </div>
 
-      {/* Split Layout: Server Inventory (Left) and Server Detail Deep-Dive (Right) */}
+      {/* Split Layout: Server Inventory & Detail Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Servers Inventory Table */}
-        <div className="lg:col-span-7 bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-theme-card border border-theme-border rounded-xl shadow-card overflow-hidden flex flex-col justify-between">
           <div>
-            <div className="p-4 border-b border-outline-variant/30 flex items-center justify-between bg-surface-container-low/40">
+            <div className="p-4 border-b border-theme-border flex items-center justify-between bg-theme-subtle/50">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-secondary text-[20px]">dns</span>
-                <h2 className="font-headline-md text-sm font-bold text-on-surface">
+                <span className="material-symbols-outlined text-blue-500 text-[20px]">dns</span>
+                <h2 className="text-sm font-bold text-theme-text">
                   Servers Inventory ({filteredServers.length})
                 </h2>
               </div>
-              <span className="text-[11px] text-outline">Select server to inspect hardware metrics</span>
+              <span className="text-[11px] text-theme-muted">
+                Select host to inspect or manage collector
+              </span>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-outline-variant/30 text-outline uppercase tracking-wider font-semibold text-[11px] bg-surface-container-low/20">
+                  <tr className="border-b border-theme-border text-theme-muted uppercase tracking-wider font-semibold text-[11px] bg-theme-base">
                     <th className="py-2.5 px-4">Hostname &amp; IP</th>
                     <th className="py-2.5 px-3">OS Platform</th>
-                    <th className="py-2.5 px-3">Agent</th>
+                    <th className="py-2.5 px-3">Collector</th>
                     <th className="py-2.5 px-3 text-right">DBs</th>
                     <th className="py-2.5 px-3 text-right">Heartbeat</th>
                     <th className="py-2.5 px-4 text-right">Health</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-outline-variant/20">
-                  {filteredServers.map((srv) => {
-                    const isSelected = selectedServer.id === srv.id;
-                    return (
-                      <tr
-                        key={srv.id}
-                        onClick={() => setSelectedServer(srv)}
-                        className={`transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'bg-surface-container-low font-semibold'
-                            : 'hover:bg-surface-container-low/50'
-                        }`}
-                      >
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                srv.health === 'healthy'
-                                  ? 'bg-secondary'
-                                  : srv.health === 'warning'
-                                  ? 'bg-warning'
-                                  : 'bg-error'
-                              }`}
-                            />
-                            <div>
-                              <div className="font-title-sm text-xs text-on-surface">{srv.hostname}</div>
-                              <span className="font-code-inline text-[11px] text-outline font-normal">
-                                {srv.ipAddress}
-                              </span>
+                <tbody className="divide-y divide-theme-border">
+                  {filteredServers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-theme-muted text-xs">
+                        No servers match the selected filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredServers.map((srv) => {
+                      const isSelected = selectedServer?.id === srv.id;
+                      const isPending = srv.agentStatus === 'pending' || srv.health === 'offline';
+
+                      return (
+                        <tr
+                          key={srv.id}
+                          onClick={() => setSelectedServerId(srv.id)}
+                          className={`transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-500/10'
+                              : 'hover:bg-theme-subtle/60'
+                          }`}
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                                  srv.health === 'healthy'
+                                    ? 'bg-emerald-500'
+                                    : srv.health === 'warning'
+                                    ? 'bg-amber-500'
+                                    : srv.health === 'offline'
+                                    ? 'bg-slate-400'
+                                    : 'bg-rose-500'
+                                }`}
+                              />
+                              <div>
+                                <div className="font-bold text-xs text-theme-text">
+                                  {srv.hostname}
+                                </div>
+                                <span className="font-mono text-[11px] text-theme-muted">
+                                  {srv.ipAddress}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-on-surface-variant max-w-[120px] truncate">
-                          {srv.os}
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className="inline-flex items-center gap-1 font-label-xs text-[11px] text-healthy font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-healthy"></span>
-                            {srv.agentStatus}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-right font-code-inline text-on-surface">
-                          {srv.databaseCount} DBs
-                        </td>
-                        <td className="py-3 px-3 text-right font-code-inline text-outline tabular-nums">
-                          {srv.lastHeartbeat}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <StatusBadge status={srv.health} size="sm" />
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="py-3 px-3 text-theme-muted max-w-[130px] truncate">
+                            {srv.os}
+                          </td>
+                          <td className="py-3 px-3">
+                            <StatusIndicator
+                              tone={isPending ? 'warning' : 'success'}
+                              label={isPending ? 'Pending' : 'Connected'}
+                              size="sm"
+                            />
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-theme-text">
+                            {srv.databaseCount} DBs
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-theme-muted tabular-nums">
+                            {srv.lastHeartbeat}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <StatusBadge status={srv.health} size="sm" />
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
 
-          <div className="p-3 border-t border-outline-variant/20 bg-surface-container-low/30 text-[11px] text-outline flex items-center justify-between">
-            <span>Showing {filteredServers.length} servers in scope</span>
-            <span className="font-semibold text-secondary">All Daemons Synchronized</span>
+          <div className="p-3 border-t border-theme-border bg-theme-base/60 text-[11px] text-theme-muted flex items-center justify-between">
+            <span>Showing {filteredServers.length} of {servers.length} servers</span>
+            <span className="font-semibold text-blue-600 dark:text-blue-400">
+              {onlineCount} Actively Streaming
+            </span>
           </div>
         </div>
 
-        {/* Right: Selected Server Detail Panel matching Stitch design */}
-        <div className="lg:col-span-5 bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs p-5 space-y-5">
-          {/* Header */}
-          <div className="flex items-center justify-between pb-3 border-b border-outline-variant/30">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-headline-md text-base font-bold text-on-surface">
-                  {selectedServer.hostname}
-                </h2>
-                <StatusBadge status={selectedServer.health} size="sm" />
-              </div>
-              <p className="font-code-inline text-xs text-outline mt-0.5">
-                {selectedServer.ipAddress} • {selectedServer.region}
-              </p>
-            </div>
-            <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-xs text-[11px] font-semibold">
-              {selectedServer.environment}
-            </span>
-          </div>
+        {/* Right: Selected Server Detail Panel */}
+        <div className="lg:col-span-5 bg-theme-card border border-theme-border rounded-xl shadow-card p-5 space-y-5">
+          {selectedServer ? (
+            <>
+              {/* Header + Actions */}
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-theme-border">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-theme-text truncate">
+                      {selectedServer.hostname}
+                    </h2>
+                    <StatusBadge status={selectedServer.health} size="sm" />
+                  </div>
+                  <p className="font-mono text-xs text-theme-muted mt-0.5">
+                    {selectedServer.ipAddress} • {selectedServer.region}
+                  </p>
+                </div>
 
-          {/* 4 Hardware Metrics Cards with Sparklines */}
-          <div className="grid grid-cols-2 gap-3">
-            {/* CPU */}
-            <div className="p-3 bg-surface-container-low rounded-xl flex flex-col justify-between">
-              <div className="flex justify-between text-xs">
-                <span className="text-outline">CPU ({selectedServer.cpuCores} Cores)</span>
-                <span className="font-bold text-primary">{selectedServer.cpuUsagePercent}%</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={openEditModal}
+                    title="Edit Server"
+                    className="p-1.5 rounded-lg border border-theme-border hover:bg-theme-subtle text-theme-muted hover:text-theme-text transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[17px]">edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(true)}
+                    title="Delete Server"
+                    className="p-1.5 rounded-lg border border-rose-500/30 hover:bg-rose-500/10 text-rose-500 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[17px]">delete</span>
+                  </button>
+                </div>
               </div>
-              <div className="w-full bg-surface-container h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${selectedServer.cpuUsagePercent > 80 ? 'bg-error' : 'bg-secondary'}`}
-                  style={{ width: `${selectedServer.cpuUsagePercent}%` }}
-                />
-              </div>
-            </div>
 
-            {/* RAM */}
-            <div className="p-3 bg-surface-container-low rounded-xl flex flex-col justify-between">
-              <div className="flex justify-between text-xs">
-                <span className="text-outline">Memory ({selectedServer.totalMemoryGb} GB)</span>
-                <span className="font-bold text-warning">{selectedServer.ramUsagePercent}%</span>
-              </div>
-              <div className="w-full bg-surface-container h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className="bg-warning h-full rounded-full"
-                  style={{ width: `${selectedServer.ramUsagePercent}%` }}
-                />
-              </div>
-            </div>
+              {/* Collector Pending Banner */}
+              {!isServerMonitored && (
+                <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2">
+                    <span className="material-symbols-outlined text-[18px] text-amber-500 mt-0.5">
+                      sensors_off
+                    </span>
+                    <div>
+                      <span className="font-bold text-theme-text block">
+                        Collector Not Connected
+                      </span>
+                      <span className="text-[11px] text-theme-muted">
+                        Host telemetry will appear once the collector daemon connects.
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCollectorModal(true)}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold self-start sm:self-center flex-shrink-0"
+                  >
+                    Setup Collector
+                  </button>
+                </div>
+              )}
 
-            {/* Disk Usage */}
-            <div className="p-3 bg-surface-container-low rounded-xl flex flex-col justify-between">
-              <div className="flex justify-between text-xs">
-                <span className="text-outline">Storage Volume</span>
-                <span className="font-bold text-healthy">{selectedServer.diskUsagePercent}%</span>
-              </div>
-              <div className="w-full bg-surface-container h-1.5 rounded-full mt-2 overflow-hidden">
-                <div
-                  className="bg-healthy h-full rounded-full"
-                  style={{ width: `${selectedServer.diskUsagePercent}%` }}
-                />
-              </div>
-            </div>
+              {/* 4 Hardware Metrics Cards */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-theme-muted">CPU ({selectedServer.cpuCores} Cores)</span>
+                    <span className="font-bold text-theme-text tabular-nums">
+                      {isServerMonitored ? `${selectedServer.cpuUsagePercent}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        selectedServer.cpuUsagePercent > 80 ? 'bg-rose-500' : 'bg-blue-500'
+                      }`}
+                      style={{
+                        width: `${isServerMonitored ? selectedServer.cpuUsagePercent : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
 
-            {/* Network Throughput */}
-            <div className="p-3 bg-surface-container-low rounded-xl flex flex-col justify-between">
-              <div className="flex justify-between text-xs">
-                <span className="text-outline">Network Throughput</span>
-                <span className="font-bold text-primary">1.2 Gbps</span>
+                <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-theme-muted">
+                      Memory ({selectedServer.totalMemoryGb} GB)
+                    </span>
+                    <span className="font-bold text-amber-500 tabular-nums">
+                      {isServerMonitored ? `${selectedServer.ramUsagePercent}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className="bg-amber-500 h-full rounded-full"
+                      style={{
+                        width: `${isServerMonitored ? selectedServer.ramUsagePercent : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-theme-muted">Storage Volume</span>
+                    <span className="font-bold text-emerald-500 tabular-nums">
+                      {isServerMonitored ? `${selectedServer.diskUsagePercent}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className="bg-emerald-500 h-full rounded-full"
+                      style={{
+                        width: `${isServerMonitored ? selectedServer.diskUsagePercent : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-theme-muted">Network Throughput</span>
+                    <span className="font-bold text-theme-text tabular-nums">
+                      {isServerMonitored ? '1.2 Gbps' : '—'}
+                    </span>
+                  </div>
+                  <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className="bg-blue-500 h-full rounded-full"
+                      style={{ width: isServerMonitored ? '62%' : '0%' }}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="w-full bg-surface-container h-1.5 rounded-full mt-2 overflow-hidden">
-                <div className="bg-secondary h-full rounded-full" style={{ width: '62%' }} />
+
+              {/* Associated Databases */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-xs text-theme-text font-bold uppercase tracking-wider">
+                    Associated Databases
+                  </h3>
+                  <span className="text-[11px] text-theme-muted">
+                    {associatedDatabases.length} active instances
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-theme-border">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-theme-base text-theme-muted text-[10px] uppercase tracking-wider font-semibold border-b border-theme-border">
+                        <th className="py-2 px-3">Database Name</th>
+                        <th className="py-2 px-2">Engine</th>
+                        <th className="py-2 px-2 text-right">Conns</th>
+                        <th className="py-2 px-3 text-right">Health</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-theme-border">
+                      {(associatedDatabases.length > 0
+                        ? associatedDatabases
+                        : mockDatabases.slice(0, 3)
+                      ).map((db) => (
+                        <tr key={db.id} className="hover:bg-theme-subtle/40">
+                          <td className="py-2.5 px-3 font-semibold max-w-[140px] truncate">
+                            <Link
+                              to={`/databases/${db.id}`}
+                              className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-bold"
+                            >
+                              <span className="truncate">{db.name}</span>
+                              <span className="material-symbols-outlined text-[12px] flex-shrink-0">
+                                open_in_new
+                              </span>
+                            </Link>
+                          </td>
+                          <td className="py-2.5 px-2 text-theme-muted font-mono text-[10px]">
+                            {db.engine}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono text-[11px] text-theme-text">
+                            {db.activeConnections}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <StatusBadge status={db.health} size="sm" />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          </div>
 
-          {/* Associated Databases List */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="font-title-sm text-xs text-on-surface font-bold uppercase tracking-wider">
-                Associated Databases
-              </h3>
-              <span className="font-label-xs text-[11px] text-outline">
-                {associatedDatabases.length > 0 ? `${associatedDatabases.length} active instances` : `${selectedServer.databaseCount} instances linked`}
-              </span>
+              {/* Actions */}
+              <div className="pt-3 border-t border-theme-border flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCollectorModal(true)}
+                  className="px-3 py-1.5 rounded-xl border border-theme-border bg-theme-subtle hover:bg-theme-hover text-xs font-semibold text-theme-text transition-colors"
+                >
+                  Collector Config
+                </button>
+                <button
+                  type="button"
+                  onClick={handleVerifyCollector}
+                  disabled={probingCollector}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <span
+                    className={`material-symbols-outlined text-[15px] ${
+                      probingCollector ? 'animate-spin' : ''
+                    }`}
+                  >
+                    {probingCollector ? 'refresh' : 'network_ping'}
+                  </span>
+                  <span>{probingCollector ? 'Pinging...' : 'Ping Collector'}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="py-12 text-center text-xs text-theme-muted">
+              No servers registered. Click <strong>Add Server</strong> to onboard a node.
             </div>
-
-            <div className="overflow-x-auto rounded-lg border border-outline-variant/30">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-surface-container-low text-outline text-[10px] uppercase tracking-wider font-semibold">
-                    <th className="py-2 px-3">Database Name</th>
-                    <th className="py-2 px-2">Engine</th>
-                    <th className="py-2 px-2 text-right">Active Conns</th>
-                    <th className="py-2 px-3 text-right">Health</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant/20">
-                  {(associatedDatabases.length > 0 ? associatedDatabases : mockDatabases.slice(0, 3)).map((db) => (
-                    <tr key={db.id} className="hover:bg-surface-container-low/40">
-                      <td className="py-2.5 px-3 font-semibold text-on-surface max-w-[130px] truncate">
-                        <Link
-                          to={`/databases/${db.id}`}
-                          className="text-blue-500 hover:underline flex items-center gap-1 font-bold"
-                          title="View database details"
-                        >
-                          <span>{db.name}</span>
-                          <span className="material-symbols-outlined text-[12px]">open_in_new</span>
-                        </Link>
-                      </td>
-                      <td className="py-2.5 px-2 text-on-surface-variant font-mono text-[10px]">
-                        {db.engine}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono text-[11px]">
-                        {db.activeConnections}
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <StatusBadge status={db.health} size="sm" />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Quick Node Actions */}
-          <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => addToast('Daemon Ping Sent', `Daemon response from ${selectedServer.hostname}: 0.42ms RTT (Healthy).`, 'success')}
-              className="px-3 py-1.5 rounded-lg border border-outline-variant/50 hover:bg-surface-container text-xs font-semibold text-on-surface transition-colors"
-            >
-              Ping Daemon
-            </button>
-            <button
-              type="button"
-              onClick={() => addToast('Live Stream Subscribed', `Now listening to high-res telemetry socket for ${selectedServer.hostname}.`, 'info')}
-              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 text-xs font-semibold transition-colors shadow-xs"
-            >
-              Stream Telemetry
-            </button>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Multi-Step Add Server Wizard */}
+      {/* 6-Step Add Server Wizard */}
       <AddServerWizard
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         onSuccess={(newServer) => {
-          setServers([newServer, ...servers]);
-          setSelectedServer(newServer);
+          setServers((prev) => [newServer, ...prev]);
+          setSelectedServerId(newServer.id);
         }}
+      />
+
+      {/* Edit Server Modal */}
+      <ModalLayout
+        isOpen={showEditModal}
+        onClose={() => setShowEditModal(false)}
+        maxWidthClass="max-w-lg"
+        ariaLabel="Edit Server Configuration"
+      >
+        <ModalHeader
+          title="Edit Server Configuration"
+          subtitle={selectedServer?.hostname}
+          icon="tune"
+          onClose={() => setShowEditModal(false)}
+        />
+
+        <form onSubmit={handleSaveEdit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+            <FormField
+              label="Hostname / FQDN"
+              required
+              mono
+              value={editHostname}
+              onChange={(e) => setEditHostname(e.target.value)}
+              error={editErrors.hostname}
+            />
+
+            <FormField
+              label="IP Address"
+              required
+              mono
+              value={editIp}
+              onChange={(e) => setEditIp(e.target.value)}
+              error={editErrors.ip}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FormSelect
+                label="Environment"
+                value={editEnv}
+                onChange={setEditEnv}
+                options={[
+                  { value: 'Production', label: 'Production' },
+                  { value: 'Staging', label: 'Staging' },
+                  { value: 'DR-Cluster', label: 'DR-Cluster' },
+                  { value: 'Development', label: 'Development' },
+                ]}
+              />
+
+              <FormField
+                label="Region"
+                value={editRegion}
+                onChange={(e) => setEditRegion(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <ModalFooter
+            rightContent={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(false)}
+                  className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs"
+                >
+                  Save Changes
+                </button>
+              </>
+            }
+          />
+        </form>
+      </ModalLayout>
+
+      {/* Server Collector Setup Modal */}
+      <ModalLayout
+        isOpen={showCollectorModal}
+        onClose={() => {
+          setRevealToken(false);
+          setShowCollectorModal(false);
+        }}
+        maxWidthClass="max-w-xl"
+        ariaLabel="Server Collector Setup"
+      >
+        <ModalHeader
+          title="Collector Setup & Heartbeat Status"
+          subtitle={selectedServer ? `${selectedServer.hostname} (${selectedServer.ipAddress})` : ''}
+          icon="memory"
+          onClose={() => {
+            setRevealToken(false);
+            setShowCollectorModal(false);
+          }}
+        />
+
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto text-xs">
+          <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border flex items-center justify-between">
+            <span className="font-semibold text-theme-text">Collector State</span>
+            <StatusIndicator
+              tone={isServerMonitored ? 'success' : 'warning'}
+              label={isServerMonitored ? 'Connected & Reporting' : 'Awaiting Connection'}
+              pulse={isServerMonitored}
+            />
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-theme-muted">
+                Agent Registration Token
+              </span>
+              <button
+                type="button"
+                onClick={() => setRevealToken((v) => !v)}
+                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+              >
+                <span className="material-symbols-outlined text-[14px]">
+                  {revealToken ? 'visibility_off' : 'visibility'}
+                </span>
+                <span>{revealToken ? 'Mask Token' : 'Reveal Token'}</span>
+              </button>
+            </div>
+            <div className="font-mono text-xs text-theme-text bg-theme-card border border-theme-border px-3 py-2 rounded-lg">
+              {revealToken
+                ? `dbs_agt_${selectedServer?.id || 'node'}_948a7f21`
+                : 'dbs_agt_••••••••••••••••••••'}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="font-bold text-theme-text block">Bootstrap Command</span>
+            <pre className="p-3 rounded-xl bg-theme-base border border-theme-border font-mono text-[11px] text-slate-800 dark:text-sky-300 overflow-x-auto leading-relaxed">
+              {`curl -sSL https://get.dbsentinel.io/agent.sh | sudo bash -s -- --token="${
+                revealToken ? `dbs_agt_${selectedServer?.id || 'node'}_948a7f21` : '<AGENT_TOKEN>'
+              }"`}
+            </pre>
+          </div>
+        </div>
+
+        <ModalFooter
+          rightContent={
+            <>
+              <button
+                type="button"
+                onClick={handleVerifyCollector}
+                disabled={probingCollector}
+                className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text flex items-center gap-1.5"
+              >
+                <span
+                  className={`material-symbols-outlined text-[15px] ${
+                    probingCollector ? 'animate-spin' : ''
+                  }`}
+                >
+                  refresh
+                </span>
+                <span>{probingCollector ? 'Verifying...' : 'Verify Heartbeat'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRevealToken(false);
+                  setShowCollectorModal(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+              >
+                Done
+              </button>
+            </>
+          }
+        />
+      </ModalLayout>
+
+      {/* Server Deletion Confirmation */}
+      <ConfirmationDialog
+        isOpen={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDeleteServer}
+        title="Remove Server Node"
+        subtitle="Destructive Action"
+        variant="danger"
+        confirmLabel="Remove Server"
+        description={
+          <span>
+            Are you sure you want to remove{' '}
+            <strong className="text-theme-text">{selectedServer?.hostname}</strong> from DBSentinel?
+            Associated database telemetry will be detached until reassigned to a new host.
+          </span>
+        }
       />
     </div>
   );
