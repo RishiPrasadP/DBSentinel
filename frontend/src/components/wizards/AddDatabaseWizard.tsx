@@ -394,7 +394,6 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
           }))
         );
       }
-
       const ok = Boolean(res.data?.success);
       setTestResults(mappedSteps);
       setTestSuccess(ok);
@@ -426,6 +425,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         addToast('Connection Test Error', err.detail, 'error');
         return;
       }
+
       // Fallback simulated probe sequence when API backend is offline
       const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
       const isSslDisabled = sslMode.toLowerCase().includes('disable');
@@ -519,7 +519,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     };
 
     try {
-      await apiClient.post('/databases', {
+      const createdRes = await apiClient.post<any>('/databases', {
         name: effectiveName,
         display_name: effectiveName,
         engine: engine.toLowerCase().replace(/\s+/g, ''),
@@ -538,6 +538,9 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         monitoring_config: monitorConfig,
         collection_interval_seconds: collectionInterval,
       });
+      if (createdRes.data?.id) {
+        newDbPayload.id = createdRes.data.id;
+      }
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);

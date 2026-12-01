@@ -274,7 +274,7 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
     };
 
     try {
-      await apiClient.post('/servers', {
+      const createdRes = await apiClient.post<any>('/servers', {
         display_name: newServerPayload.display_name,
         hostname: newServerPayload.hostname,
         ip_address: newServerPayload.ipAddress,
@@ -290,13 +290,16 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
         cpu_cores: Number(cpuCores) || 16,
         ram_total_gb: Number(ramGb) || 64,
       });
+      if (createdRes.data?.id) {
+        newServerPayload.id = createdRes.data.id;
+      }
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
         addToast('Server Registration Failed', err.detail, 'error');
         return;
       }
-      // Allow UI preview state seamlessly
+      // Allow UI preview state seamlessly when backend is offline
     }
 
     setSubmitting(false);
