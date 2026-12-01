@@ -1,63 +1,148 @@
-# DBSentinel – Database Monitoring, Security & Administration Platform
+# DBSentinel – Database Monitoring, Administration & Security Platform
 
-> Enterprise-grade database observability, security posture governance, and real-time telemetry streaming for PostgreSQL, MySQL, MongoDB, and Microsoft SQL Server.
-
-Built following the **Google Stitch** "Obsidian Sentinel" enterprise design system specifications.
+> Centralized database observability, administration, security posture governance, and real-time telemetry streaming for **PostgreSQL**, **MySQL**, **MariaDB**, **MongoDB**, and **Microsoft SQL Server**.
 
 ---
 
-## Architecture Overview
+## Key Capabilities
 
-- **Core Framework**: React 18 + TypeScript + Vite
-- **Styling**: Tailwind CSS configured with exact Obsidian Sentinel color tokens (`#001637` Deep Navy, `#0051D5` / `#2563EB` Electric Blue, `#F8F9FF` Low-Glare Surface Canvas, `#FFFFFF` Container Surface, etc.)
-- **Charting**: Recharts (Dynamic multi-line trends, connection pool areas, engine donuts, dual-axis QPS/latency, and circular radial gauge meters)
-- **Streaming Telemetry**: High-frequency 1s/5s/30s pulse generator with jitter-free tabular numbers (`tabular-nums`), pause/resume, and snapshot capture
-- **Backend Readiness**: Integrated REST API client prepared for Python FastAPI (`http://127.0.0.1:8000/api/v1`) with fallback to realistic mock data
-
----
-
-## Application Navigation & Page Inventory
-
-### OVERVIEW
-1. **Fleet Dashboard** (`/dashboard`): Global infrastructure health, 48 servers, 184 databases, engine distribution donut, fleet latency percentiles, and live node status.
-2. **Live Monitoring** (`/live-monitoring`): 1-second telemetry stream, 5 vital cards (Connections, P95/P99 latency, Buffer cache hit, Disk IOPS, Network throughput), 4 real-time charts, circular gauges (`/data`, `/wal`, `/backups`), and the **Live Slow Query Inspector** with execution plan trees (`EXPLAIN ANALYZE`).
-3. **Alerts Center** (`/alerts-center`): Incident triage center with P1–P4 severity cards, active incident feeds, investigative forensics drawer, and alert rule threshold configuration.
-
-### INFRASTRUCTURE
-4. **Servers** (`/servers`): Server fleet inventory, cloud region filters, node hardware telemetry (CPU, RAM, Storage, Network sparklines), associated databases table, and new server registration modal.
-5. **Databases** (`/databases`): Multi-engine catalog with 7 deep-dive tabs (**Overview**, **Performance & Latency**, **Schema & Tables**, **Users & Grants**, **Slow Queries & Activity**, **Security & Posture**, **Settings & Backups**).
-6. **Monitoring Agents** (`/monitoring-agents`): Zero-overhead eBPF agent daemons, node heartbeats, and secure installation token instructions.
-
-### DATABASE MANAGEMENT
-7. **Database Users** (`/database-users`): Internal database engine user accounts (PostgreSQL, MySQL, MongoDB, SQL Server), SCRAM-SHA-256 validation, account lock/unlock, and credential rotation.
-8. **Roles & Permissions** (`/roles-permissions`): Clear segregation between Platform Console RBAC roles and internal Database Engine roles with an interactive permission matrix.
-9. **Schema Changes** (`/schema-changes`): DDL alteration auditing, table partitions, index additions, and before-and-after SQL diff comparisons.
-
-### SECURITY & AUDIT
-10. **Security Center** (`/security-center`): Threat detection, exposure assessment (zero public endpoints), failed login baselines, superuser grant auditing, and one-click remediation.
-11. **Activity Logs** (`/activity-logs`): Immutable transaction audit trail, actor client IPs, category filters, and CSV export.
-12. **Reports** (`/reports`): SLA uptime verification (99.98%), SOC2 compliance audit, query profiling analysis, and on-demand PDF / CSV downloads.
-
-### SYSTEM
-13. **Platform Users** (`/platform-users`): Human console administrators, invitation workflow with encrypted one-time links, and hardware FIDO2 MFA tracking.
-14. **Notifications** (`/notifications`): Event feed, unread markers, and granular delivery routing (push, sound, email, P1 broadcasts).
-15. **Settings** (`/settings`): Appearance (Light/Dark/System), FastAPI backend connection, telemetry retention (30d, 90d, 1y).
-16. **My Profile** (`/my-profile`): Dr. Sarah Jenkins profile, hardware MFA YubiKey configuration, in-place password rotation, and active session revocation.
+- **Multi-Engine Database Monitoring**: Real-time and historical telemetry across PostgreSQL, MySQL, MariaDB, MongoDB, and SQL Server through engine-specific adapters.
+- **6-Step Onboarding Wizards**:
+  - **Add Monitored Database** (`Identity → Connection → Metrics → Privileges → Diagnostics → Activation`) with live connection testing, SSL/TLS options, least-privilege grant scripts, and server dependency indicators.
+  - **Add Monitored Server Host** (`Identity → OS Platform → Collector → Metrics → Diagnostics → Activation`) supporting both eBPF daemon agents and agentless SSH bastion collection without exposing secrets or marking pending hosts as monitored before collector verification.
+- **Database & Platform Security**: Argon2id password hashing, JWT access/refresh authentication, AES/Fernet encrypted target database credentials, security posture scoring (0–100), privilege auditing, and immutable audit logs.
+- **Real-Time Observability & Alerting**: WebSocket live telemetry streaming (`/ws` & `/api/v1/ws`), threshold alert rules, incident triage workflows, slow query `EXPLAIN ANALYZE` tree inspection, and executive/compliance reports.
+- **Modern Theme System**: Persisted **Dark**, **Light**, and **System** modes with RGB alpha-channel CSS tokens, Portal-mounted accessible modals and dropdowns, and responsive desktop/tablet/mobile layouts.
 
 ---
 
-## Running the Application Locally
+## Technology Stack
 
-```bash
-# 1. Start the Vite local development server
-npm run dev
+### Frontend (`frontend/`)
+- **Framework**: React 18 + TypeScript + Vite (`vite.config.ts` on port `3000`)
+- **Styling & Design System**: Tailwind CSS with centralized CSS variables (`--bg-base`, `--bg-card`, `--border-color`, RGB channel tokens), subtle glassmorphism, and dark/light theme support
+- **Charts & Visualization**: Recharts (multi-series area/line charts, stacked connection charts, heatmaps, engine distribution donuts, sparklines, and event timelines)
+- **Routing & UI Primitives**: React Router v6, reusable Portal modal/wizard/form components (`frontend/src/components/ui/`), and Lucide / Material Symbols icons
 
-# 2. Build for production with TypeScript compilation and code-splitting
-npm run build
+### Backend (`backend/`)
+- **API Framework**: Python + FastAPI (`backend/app/main.py`) with OpenAPI docs at `/docs` and `/redoc`
+- **Central Application Database**: MongoDB using **PyMongo Async (`AsyncMongoClient`)** (with in-memory async fallback for offline testing)
+- **Validation & Settings**: Pydantic v2 & `pydantic-settings` (`BaseSettings`)
+- **Security**: Argon2 (`argon2-cffi`) password hashing, HS256 JWT access/refresh tokens, and AES/Fernet target credential encryption
+- **Real-Time & Scheduling**: FastAPI WebSockets (`backend/app/realtime/websocket.py`) and async background telemetry scheduler (`backend/app/monitoring/scheduler.py`)
+- **Testing**: `pytest` + `pytest-asyncio` + `httpx` (`ASGITransport`)
 
-# 3. Preview production build locally
-npm run preview
+---
+
+## Project Structure
+
+```text
+DB/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                      # FastAPI app, lifespan, CORS, WebSockets, exception handlers
+│   │   ├── api/v1/
+│   │   │   ├── router.py                # API v1 router mounted at /api/v1
+│   │   │   └── endpoints/               # auth, users, servers, databases, monitoring, alerts, security, administration, reports
+│   │   ├── adapters/                    # BaseDatabaseAdapter, PostgreSQL, MySQL/MariaDB, MongoDB, SQL Server
+│   │   ├── core/                        # config.py, security.py, dependencies.py, exceptions.py
+│   │   ├── db/                          # mongo.py (AsyncMongoClient), mock_mongo.py, indexes.py
+│   │   ├── monitoring/                  # agent.py, scheduler.py
+│   │   ├── realtime/                    # websocket.py
+│   │   ├── schemas/                     # Pydantic v2 request/response schemas
+│   │   └── services/                    # auth, server, database, metrics, alert, security services
+│   ├── tests/                           # pytest async API test suite
+│   ├── Dockerfile                       # Multi-stage production container build
+│   ├── requirements.txt
+│   └── .env.example
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── ui/                      # ModalLayout, ModalBackdrop, ModalHeader, ModalFooter, FormSelect, FormField, PasswordField, WizardProgress, etc.
+│   │   │   ├── wizards/                 # AddDatabaseWizard.tsx, AddServerWizard.tsx
+│   │   │   ├── layout/                  # MainLayout.tsx, AppHeader.tsx, AppSidebar.tsx
+│   │   │   ├── charts/                  # ConnectionStackedChart, QueryHeatmap, DatabaseTimeline, Sparkline
+│   │   │   └── common/                  # StatusBadge, MetricCard, PageHeader, DataTable
+│   │   ├── context/                     # AuthContext, ThemeContext, ToastContext
+│   │   ├── pages/                       # auth, dashboard, infrastructure, monitoring, alerts, database-management, security, reports, system
+│   │   └── services/                    # apiClient.ts & mockData.ts
+│   ├── package.json
+│   ├── tailwind.config.js
+│   └── vite.config.ts
+└── README.md
 ```
 
-The application runs on `http://localhost:3000`.
-To sign in, visit `/login` and submit the credentials to access the console.
+---
+
+## Application Routes
+
+### Authentication
+- `/login` – Operator sign-in
+- `/signup` – Account registration with password strength validation
+- `/forgot-password` & `/reset-password` – Password recovery workflow
+- `/verify-email` – Email verification status
+
+### Console Sections
+- **Overview**: `/dashboard`, `/live-monitoring`, `/alerts-center`
+- **Infrastructure**: `/servers`, `/databases`, `/databases/:id`, `/monitoring-agents`
+- **Database Management**: `/database-users`, `/roles-permissions`, `/schema-changes`
+- **Security & Audit**: `/security-center`, `/activity-logs`, `/reports`
+- **System**: `/platform-users`, `/notifications`, `/settings`, `/my-profile`
+
+---
+
+## Running Locally
+
+### 1. Backend Setup (FastAPI + MongoDB)
+
+Ensure MongoDB is running (or configure `MONGODB_URL` in `backend/.env` based on `backend/.env.example`):
+
+```bash
+cd backend
+cp .env.example .env
+pip install -r requirements.txt
+cd ..
+
+# Start FastAPI server (http://127.0.0.1:8000)
+PYTHONPATH=. uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+- Health check: `GET http://127.0.0.1:8000/api/v1/health`
+- Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
+
+### 2. Frontend Setup (React + Vite)
+
+```bash
+cd frontend
+npm install
+
+# Start Vite dev server (http://localhost:3000)
+npm run dev
+
+# Production TypeScript check & Vite build
+npm run build
+```
+
+### 3. Docker (Backend)
+
+```bash
+cd backend
+docker build -t dbsentinel-backend .
+docker run -p 8000:8000 --env-file .env dbsentinel-backend
+```
+
+---
+
+## Running Tests
+
+### Backend Test Suite
+
+```bash
+PYTHONPATH=. pytest backend/tests -v
+```
+
+### Frontend Build Verification
+
+```bash
+cd frontend && npm run build
+```
