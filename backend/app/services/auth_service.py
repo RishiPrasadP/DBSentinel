@@ -2,9 +2,11 @@
 Authentication Service for DBSentinel.
 Handles user registration, login, token refresh, password resets, and session validation.
 """
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
+from pymongo.errors import DuplicateKeyError
 
 from backend.app.core.config import settings
 from backend.app.core.security import (
@@ -16,6 +18,7 @@ from backend.app.core.security import (
 )
 from backend.app.core.exceptions import (
     AuthenticationException,
+    DBSentinelException,
     EntityAlreadyExistsException,
     EntityNotFoundException,
 )
@@ -30,6 +33,16 @@ from backend.app.schemas.auth import (
     UserResponse,
 )
 
+logger = logging.getLogger("dbsentinel.auth")
+
+
+def _mask_email(email: str) -> str:
+    if "@" not in email:
+        return "***"
+    local, domain = email.split("@", 1)
+    prefix = local[:2] if len(local) >= 2 else local[:1]
+    return f"{prefix}***@{domain}"
+
 
 class AuthService:
     def __init__(self):
@@ -39,34 +52,73 @@ class AuthService:
         db = get_database()
         users_col = db.get_collection("users")
 
-        # Check existing user
-        existing = await users_col.find_one({"email": payload.email.lower()})
-        if existing:
-            raise EntityAlreadyExistsException("A user with this email address already exists")
+        email_norm = payload.email.strip().lower()
+        username_norm = payload.username.strip().lower() if payload.username and payload.username.strip() else email_norm
 
-        # Password matching check
+        if not payload.terms_accepted:
+            raise DBSentinelException(
+                status_code=400,
+                detail="Terms and conditions must be accepted to create an account.",
+            )
+
+        # Password matching check (HTTP 400 validation error)
         if payload.password != payload.confirm_password:
-            raise AuthenticationException("Password and confirmation password do not match")
+            raise DBSentinelException(
+                status_code=400,
+                detail="Password and confirmation password do not match.",
+            )
+
+        # Check existing email (never delete existing records)
+        existing_email = await users_col.find_one({"email": email_norm})
+        if existing_email:
+            logger.info("Registration conflict for duplicate email=%s", _mask_email(email_norm))
+            raise EntityAlreadyExistsException(
+                f"An account with email '{email_norm}' already exists. Please sign in instead."
+            )
+
+        # Check explicit username conflict if username was provided separately
+        if payload.username and payload.username.strip():
+            existing_username = await users_col.find_one({"username": username_norm})
+            if existing_username:
+                logger.info("Registration conflict for duplicate username")
+                raise EntityAlreadyExistsException(
+                    f"The username '{username_norm}' is already registered."
+                )
 
         user_id = str(uuid.uuid4())
         hashed_pw = hash_password(payload.password)
         now = datetime.now(timezone.utc)
+        org_name = (payload.organization_name or payload.organization or "Default Org").strip()
 
         user_doc = {
             "_id": user_id,
             "id": user_id,
-            "email": payload.email.lower(),
-            "full_name": payload.full_name,
-            "organization_name": payload.organization_name or "Default Org",
+            "email": email_norm,
+            "username": username_norm,
+            "full_name": payload.full_name.strip(),
+            "organization_name": org_name,
             "hashed_password": hashed_pw,
-            "role": "admin",  # Self-registered tenant gets admin role in their organization
+            "role": "admin",
             "is_active": True,
-            "is_verified": True,  # Auto-verify in development / can be hooked to email workflow
+            "is_verified": True,
             "created_at": now,
             "updated_at": now,
         }
 
-        await users_col.insert_one(user_doc)
+        try:
+            await users_col.insert_one(user_doc)
+        except DuplicateKeyError as exc:
+            err_lower = str(exc).lower()
+            logger.warning("MongoDB DuplicateKeyError during registration for email=%s", _mask_email(email_norm))
+            if "username" in err_lower and "email" not in err_lower:
+                raise EntityAlreadyExistsException(
+                    "An account with this username already exists."
+                )
+            raise EntityAlreadyExistsException(
+                f"An account with email '{email_norm}' already exists. Please sign in instead."
+            )
+
+        logger.info("Registered new user id=%s email=%s", user_id, _mask_email(email_norm))
 
         token_data = {"sub": user_id, "email": user_doc["email"], "role": user_doc["role"]}
         access_token = create_access_token(token_data)
@@ -95,14 +147,18 @@ class AuthService:
         db = get_database()
         users_col = db.get_collection("users")
 
-        user_doc = await users_col.find_one({"email": payload.email.lower()})
+        email_norm = payload.email.strip().lower()
+        user_doc = await users_col.find_one({"email": email_norm})
         if not user_doc:
+            logger.info("Login failed (user not found) email=%s", _mask_email(email_norm))
             raise AuthenticationException("Invalid email or password")
 
         if not user_doc.get("is_active", True):
+            logger.info("Login rejected (inactive user) email=%s", _mask_email(email_norm))
             raise AuthenticationException("User account is inactive or disabled")
 
         if not verify_password(payload.password, user_doc.get("hashed_password", "")):
+            logger.info("Login failed (invalid password) email=%s", _mask_email(email_norm))
             raise AuthenticationException("Invalid email or password")
 
         user_id = user_doc.get("id") or str(user_doc.get("_id"))
@@ -131,7 +187,10 @@ class AuthService:
 
     async def refresh_access_token(self, payload: RefreshTokenRequest) -> TokenResponse:
         payload_data = decode_token(payload.refresh_token)
-        if not payload_data or payload_data.get("type") != "refresh":
+        if not payload_data or (
+            payload_data.get("scope") != "refresh_token"
+            and payload_data.get("type") != "refresh"
+        ):
             raise AuthenticationException("Invalid or expired refresh token")
 
         user_id = payload_data.get("sub")

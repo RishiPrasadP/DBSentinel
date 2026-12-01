@@ -11,6 +11,7 @@ from datetime import datetime
 class UserRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
+    username: Optional[str] = None
     organization_name: Optional[str] = None
     organization: Optional[str] = None
     password: str = Field(..., min_length=8)
