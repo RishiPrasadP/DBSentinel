@@ -2,9 +2,8 @@
 Database Security Posture & Event Pydantic Schemas for DBSentinel.
 Matches both React frontend contract and security service responses.
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
-from datetime import datetime
 
 
 class SecurityFinding(BaseModel):
@@ -16,7 +15,7 @@ class SecurityFinding(BaseModel):
     check_name: Optional[str] = None
     title: Optional[str] = None
     category: str = "Configuration"
-    severity: str = "MEDIUM"  # CRITICAL, HIGH, MEDIUM, LOW
+    severity: str = "MEDIUM"
     status: Optional[str] = "OPEN"
     description: str = ""
     evidence: Optional[str] = None
@@ -26,15 +25,18 @@ class SecurityFinding(BaseModel):
 
 
 class SecurityPostureResponse(BaseModel):
-    overall_score: int = 100  # 0 to 100
-    risk_level: Optional[str] = "LOW"
-    status: Optional[str] = "HEALTHY"
-    evaluated_databases: Optional[int] = 4
-    evaluated_servers: Optional[int] = 2
-    critical_findings: Optional[int] = 0
-    high_findings: Optional[int] = 0
-    medium_findings: Optional[int] = 0
-    low_findings: Optional[int] = 0
+    overall_score: Optional[int] = None
+    risk_level: Optional[str] = None
+    status: Optional[str] = None
+    has_data: bool = False
+    evaluated_databases: int = 0
+    evaluated_servers: int = 0
+    failed_logins_24h: int = 0
+    privileged_accounts: int = 0
+    critical_findings: int = 0
+    high_findings: int = 0
+    medium_findings: int = 0
+    low_findings: int = 0
     findings_count: Optional[Dict[str, int]] = {}
     findings: List[SecurityFinding] = []
     compliance_frameworks: Optional[Dict[str, str]] = {}
@@ -63,10 +65,17 @@ SecurityEventItem = SecurityEventResponse
 
 
 class AuditLogEntry(BaseModel):
-    user_id: str
-    user_email: str
+    id: Optional[str] = None
+    user_id: Optional[str] = None
+    user_email: Optional[str] = None
+    actor: Optional[str] = None
     action: str
-    target_resource: str
+    category: Optional[str] = "EVENT"
+    target_resource: Optional[str] = None
+    database_name: Optional[str] = None
+    database_id: Optional[str] = None
     ip_address: Optional[str] = None
+    result: Optional[str] = "SUCCESS"
+    severity: Optional[str] = "low"
     details: Dict[str, Any] = {}
     timestamp: Optional[Any] = None

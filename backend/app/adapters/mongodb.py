@@ -7,6 +7,7 @@ import socket
 import ssl
 import time
 from typing import Dict, Any, List, Optional
+from backend.app.core.exceptions import TargetConnectionException
 from backend.app.adapters.base import (
     BaseDatabaseAdapter,
     ConnectionStepResult,
@@ -203,35 +204,9 @@ class MongoTargetAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> MetricsCollectionResult:
-        return MetricsCollectionResult(
-            timestamp=kwargs.get("timestamp", time.time()),
-            active_connections=38,
-            max_connections=65536,
-            connection_usage_percent=0.06,
-            qps=2840.0,
-            tps=620.0,
-            avg_latency_ms=0.85,
-            p95_latency_ms=2.4,
-            p99_latency_ms=5.1,
-            buffer_cache_hit_ratio=99.8,
-            cpu_usage_percent=18.2,
-            memory_usage_percent=61.4,
-            disk_used_gb=84.2,
-            disk_total_gb=500.0,
-            disk_usage_percent=16.84,
-            slow_query_count=1,
-            deadlock_count=0,
-            replication_lag_seconds=0.0,
-            engine_specific={
-                "opcounters": {"insert": 420, "query": 1800, "update": 540, "delete": 80, "getmore": 120},
-                "wiredTiger": {
-                    "cache_bytes_in_cache": 17179869184,
-                    "cache_max_bytes": 34359738368,
-                    "dirty_cache_bytes": 104857600,
-                },
-                "document_ops": {"inserted": 420, "returned": 18500, "updated": 540, "deleted": 80},
-                "replica_set_member_state": "PRIMARY",
-            },
+        raise TargetConnectionException(
+            "Direct MongoDB metrics collection is unavailable without a live driver session.",
+            target=f"{host}:{port}/{database}",
         )
 
     async def inspect_users(
@@ -243,25 +218,7 @@ class MongoTargetAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "username": "admin",
-                "db": "admin",
-                "is_superuser": True,
-                "account_locked": False,
-                "roles": [{"role": "root", "db": "admin"}],
-            },
-            {
-                "username": "dbsentinel_agent",
-                "db": "admin",
-                "is_superuser": False,
-                "account_locked": False,
-                "roles": [
-                    {"role": "clusterMonitor", "db": "admin"},
-                    {"role": "readAnyDatabase", "db": "admin"},
-                ],
-            },
-        ]
+        return []
 
     async def inspect_sessions(
         self,
@@ -272,18 +229,7 @@ class MongoTargetAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "session_id": "op:982412",
-                "username": "app_user",
-                "client_address": "10.0.14.20:51280",
-                "database": database,
-                "command": "find",
-                "time_seconds": 0.02,
-                "state": "running",
-                "query": "{ find: 'events', filter: { status: 'PENDING' }, sort: { created_at: -1 }, limit: 50 }",
-            }
-        ]
+        return []
 
     async def evaluate_security(
         self,
@@ -294,26 +240,4 @@ class MongoTargetAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "code": "MONGO-SEC-001",
-                "title": "Access Control (Authentication) Enabled",
-                "severity": "CRITICAL",
-                "passed": True,
-                "description": "security.authorization: enabled is active on mongod.",
-            },
-            {
-                "code": "MONGO-SEC-002",
-                "title": "TLS/SSL Enabled for Internal and External Connections",
-                "severity": "HIGH",
-                "passed": True,
-                "description": "net.tls.mode: requireTLS protects wire traffic.",
-            },
-            {
-                "code": "MONGO-SEC-003",
-                "title": "No Network Wildcard Binding (0.0.0.0)",
-                "severity": "MEDIUM",
-                "passed": True,
-                "description": "MongoDB is bound to specific private VPC IP addresses.",
-            },
-        ]
+        return []

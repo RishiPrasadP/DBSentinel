@@ -1,6 +1,6 @@
 """
 Database Security & Posture Service for DBSentinel.
-Computes holistic security score (0-100), detects vulnerabilities, tracks immutable audit logs.
+Multi-user isolated posture computation, security events, and audit logs (zero hardcoded demo data).
 """
 import uuid
 from datetime import datetime, timezone
@@ -16,60 +16,46 @@ from backend.app.schemas.security import (
 
 
 class SecurityService:
-    async def get_security_posture(self) -> SecurityPostureResponse:
-        """
-        Aggregate security health score and active compliance findings.
-        """
+    async def get_security_posture(self, owner_id: str) -> SecurityPostureResponse:
+        db = get_database()
+        db_col = db.get_collection("databases")
+        srv_col = db.get_collection("servers")
+        findings_col = db.get_collection("security_findings")
+
+        evaluated_databases = await db_col.count_documents({"owner_id": owner_id})
+        evaluated_servers = await srv_col.count_documents({"owner_id": owner_id})
+
+        cursor = findings_col.find({"owner_id": owner_id})
+        raw_findings = await cursor.to_list(length=500) if hasattr(cursor, "to_list") else await cursor
+
         findings = [
             SecurityFinding(
-                id="sec-find-001",
-                target_id="db-prod-pg-01",
-                target_name="Production Postgres Primary",
-                engine="postgresql",
-                check_name="Require SSL/TLS Client Connections",
-                category="Encryption in Transit",
-                severity="HIGH",
-                status="RESOLVED",
-                description="Database rejects non-SSL TCP client connections through pg_hba.conf hostssl directives.",
-                remediation="Ensure hostssl is specified in pg_hba.conf and ssl = on in postgresql.conf.",
-            ),
-            SecurityFinding(
-                id="sec-find-002",
-                target_id="db-prod-my-02",
-                target_name="Customer Analytics MySQL",
-                engine="mysql",
-                check_name="Disable Root Wildcard Access (%)",
-                category="Authentication & Access Control",
-                severity="CRITICAL",
-                status="RESOLVED",
-                description="MySQL root administrative user accounts restricted to 127.0.0.1 / localhost only.",
-                remediation="Revoke 'root'@'%' and recreate specific management IP CIDRs.",
-            ),
-            SecurityFinding(
-                id="sec-find-003",
-                target_id="db-prod-mg-01",
-                target_name="Document Store ReplicaSet",
-                engine="mongodb",
-                check_name="Authentication Enabled on mongod",
-                category="Access Control",
-                severity="CRITICAL",
-                status="RESOLVED",
-                description="SCRAM-SHA-256 access control is strictly enforced on all member nodes.",
-                remediation="Enable security.authorization: enabled in mongod.conf.",
-            ),
-            SecurityFinding(
-                id="sec-find-004",
-                target_id="db-prod-pg-01",
-                target_name="Production Postgres Primary",
-                engine="postgresql",
-                check_name="Restrict Superuser Role Count",
-                category="Privilege Management",
-                severity="MEDIUM",
-                status="OPEN",
-                description="Found 3 accounts possessing superuser attributes. Least privilege recommends maximum 1.",
-                remediation="Demote non-administrative migration accounts to database owner roles.",
-            ),
+                id=str(f.get("id") or f.get("_id")),
+                target_id=f.get("target_id"),
+                target_name=f.get("target_name"),
+                engine=f.get("engine"),
+                check_name=f.get("check_name"),
+                title=f.get("title"),
+                category=f.get("category", "Configuration"),
+                severity=f.get("severity", "MEDIUM"),
+                status=f.get("status", "OPEN"),
+                description=f.get("description", ""),
+                remediation=f.get("remediation"),
+                detected_at=f.get("detected_at"),
+            )
+            for f in raw_findings
         ]
+
+        if evaluated_databases == 0 and not findings:
+            return SecurityPostureResponse(
+                overall_score=None,
+                risk_level=None,
+                status="NO_TARGETS",
+                has_data=False,
+                evaluated_databases=0,
+                evaluated_servers=evaluated_servers,
+                findings=[],
+            )
 
         critical = sum(1 for f in findings if f.severity == "CRITICAL" and f.status == "OPEN")
         high = sum(1 for f in findings if f.severity == "HIGH" and f.status == "OPEN")
@@ -80,7 +66,11 @@ class SecurityService:
 
         return SecurityPostureResponse(
             overall_score=score,
+            risk_level="LOW" if score >= 80 else "MEDIUM" if score >= 60 else "HIGH",
             status="HEALTHY" if score >= 80 else "WARNING",
+            has_data=True,
+            evaluated_databases=evaluated_databases,
+            evaluated_servers=evaluated_servers,
             critical_findings=critical,
             high_findings=high,
             medium_findings=medium,
@@ -89,62 +79,61 @@ class SecurityService:
             last_scanned_at=datetime.now(timezone.utc),
         )
 
-    async def list_security_events(self, limit: int = 50) -> List[SecurityEventResponse]:
+    async def list_security_events(
+        self, owner_id: str, limit: int = 50
+    ) -> List[SecurityEventResponse]:
         db = get_database()
         events_col = db.get_collection("security_events")
-        cursor = events_col.find({}).sort("detected_at", -1)
+        cursor = events_col.find({"owner_id": owner_id}).sort("detected_at", -1)
         docs = await cursor.to_list(length=limit) if hasattr(cursor, "to_list") else await cursor
 
-        if not docs:
-            # Seed default security events for initial dashboard rendering
-            return [
-                SecurityEventResponse(
-                    id="evt-01",
-                    event_type="UNAUTHORIZED_ACCESS_ATTEMPT",
-                    severity="HIGH",
-                    target_id="db-prod-pg-01",
-                    target_name="Production Postgres Primary",
-                    source_ip="198.51.100.42",
-                    principal="postgres",
-                    description="Failed password authentication attempt from unknown external IP address",
-                    detected_at=datetime.now(timezone.utc),
-                    action_taken="Blocked by IP firewall CIDR rule",
-                ),
-                SecurityEventResponse(
-                    id="evt-02",
-                    event_type="PRIVILEGE_ESCALATION",
-                    severity="CRITICAL",
-                    target_id="db-prod-my-02",
-                    target_name="Customer Analytics MySQL",
-                    source_ip="10.0.12.18",
-                    principal="deployer",
-                    description="User attempted GRANT ALL PRIVILEGES without possessing GRANT OPTION",
-                    detected_at=datetime.now(timezone.utc),
-                    action_taken="Access denied by server engine",
-                ),
-            ]
-
-        results = []
-        for d in docs:
-            results.append(
-                SecurityEventResponse(
-                    id=str(d.get("id") or d.get("_id")),
-                    event_type=d.get("event_type", "SECURITY_ALERT"),
-                    severity=d.get("severity", "MEDIUM"),
-                    target_id=d.get("target_id", ""),
-                    target_name=d.get("target_name", ""),
-                    source_ip=d.get("source_ip", ""),
-                    principal=d.get("principal", ""),
-                    description=d.get("description", ""),
-                    detected_at=d.get("detected_at", datetime.now(timezone.utc)),
-                    action_taken=d.get("action_taken"),
-                )
+        return [
+            SecurityEventResponse(
+                id=str(d.get("id") or d.get("_id")),
+                event_type=d.get("event_type", "SECURITY_ALERT"),
+                severity=d.get("severity", "MEDIUM"),
+                target_id=d.get("target_id", ""),
+                target_name=d.get("target_name", ""),
+                source_ip=d.get("source_ip", ""),
+                principal=d.get("principal", ""),
+                description=d.get("description", ""),
+                detected_at=d.get("detected_at", datetime.now(timezone.utc)),
+                action_taken=d.get("action_taken"),
             )
-        return results
+            for d in docs
+        ]
+
+    async def list_audit_logs(
+        self, owner_id: str, limit: int = 100
+    ) -> List[AuditLogEntry]:
+        db = get_database()
+        audit_col = db.get_collection("audit_logs")
+        cursor = audit_col.find({"owner_id": owner_id}).sort("timestamp", -1)
+        docs = await cursor.to_list(length=limit) if hasattr(cursor, "to_list") else await cursor
+
+        return [
+            AuditLogEntry(
+                id=str(d.get("id") or d.get("_id")),
+                user_id=d.get("user_id"),
+                user_email=d.get("user_email"),
+                actor=d.get("actor") or d.get("user_email"),
+                action=d.get("action", ""),
+                category=d.get("category", "EVENT"),
+                target_resource=d.get("target_resource"),
+                database_name=d.get("database_name"),
+                database_id=d.get("database_id"),
+                ip_address=d.get("ip_address"),
+                result=d.get("result", "SUCCESS"),
+                severity=d.get("severity", "low"),
+                details=d.get("details", {}),
+                timestamp=d.get("timestamp"),
+            )
+            for d in docs
+        ]
 
     async def log_audit_event(
         self,
-        user_id: str,
+        owner_id: str,
         user_email: str,
         action: str,
         target_resource: str,
@@ -156,8 +145,10 @@ class SecurityService:
         now = datetime.now(timezone.utc)
         doc = {
             "_id": str(uuid.uuid4()),
-            "user_id": user_id,
+            "owner_id": owner_id,
+            "user_id": owner_id,
             "user_email": user_email,
+            "actor": user_email,
             "action": action,
             "target_resource": target_resource,
             "ip_address": ip_address,

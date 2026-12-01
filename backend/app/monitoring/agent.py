@@ -29,35 +29,23 @@ class DBSentinelAgent:
         """
         Gathers system-level performance telemetry.
         """
-        if psutil:
-            cpu_pct = psutil.cpu_percent(interval=0.5)
-            ram = psutil.virtual_memory()
-            disk = psutil.disk_usage("/")
-            return {
-                "server_id": self.server_id,
-                "hostname": self.hostname,
-                "cpu_usage_percent": cpu_pct,
-                "ram_total_gb": round(ram.total / (1024**3), 2),
-                "ram_used_gb": round(ram.used / (1024**3), 2),
-                "ram_usage_percent": ram.percent,
-                "disk_total_gb": round(disk.total / (1024**3), 2),
-                "disk_used_gb": round(disk.used / (1024**3), 2),
-                "disk_usage_percent": disk.percent,
-                "timestamp": time.time(),
-            }
-        else:
-            return {
-                "server_id": self.server_id,
-                "hostname": self.hostname,
-                "cpu_usage_percent": 18.5,
-                "ram_total_gb": 32.0,
-                "ram_used_gb": 12.8,
-                "ram_usage_percent": 40.0,
-                "disk_total_gb": 500.0,
-                "disk_used_gb": 120.0,
-                "disk_usage_percent": 24.0,
-                "timestamp": time.time(),
-            }
+        if not psutil:
+            raise RuntimeError("psutil is required to collect real host metrics")
+        cpu_pct = psutil.cpu_percent(interval=0.5)
+        ram = psutil.virtual_memory()
+        disk = psutil.disk_usage("/")
+        return {
+            "server_id": self.server_id,
+            "hostname": self.hostname,
+            "cpu_usage_percent": cpu_pct,
+            "ram_total_gb": round(ram.total / (1024**3), 2),
+            "ram_used_gb": round(ram.used / (1024**3), 2),
+            "ram_usage_percent": ram.percent,
+            "disk_total_gb": round(disk.total / (1024**3), 2),
+            "disk_used_gb": round(disk.used / (1024**3), 2),
+            "disk_usage_percent": disk.percent,
+            "timestamp": time.time(),
+        }
 
     def run_once(self) -> Dict[str, Any]:
         metrics = self.collect_system_metrics()

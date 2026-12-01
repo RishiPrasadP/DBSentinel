@@ -7,6 +7,7 @@ import socket
 import ssl
 import time
 from typing import Dict, Any, List, Optional
+from backend.app.core.exceptions import TargetConnectionException
 from backend.app.adapters.base import (
     BaseDatabaseAdapter,
     ConnectionStepResult,
@@ -218,31 +219,9 @@ class PostgreSQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> MetricsCollectionResult:
-        return MetricsCollectionResult(
-            timestamp=kwargs.get("timestamp", time.time()),
-            active_connections=28,
-            max_connections=200,
-            connection_usage_percent=14.0,
-            qps=1820.4,
-            tps=410.2,
-            avg_latency_ms=1.18,
-            p95_latency_ms=3.45,
-            p99_latency_ms=8.12,
-            buffer_cache_hit_ratio=99.6,
-            cpu_usage_percent=26.8,
-            memory_usage_percent=54.2,
-            disk_used_gb=148.6,
-            disk_total_gb=500.0,
-            disk_usage_percent=29.72,
-            slow_query_count=2,
-            deadlock_count=0,
-            replication_lag_seconds=0.002,
-            engine_specific={
-                "shared_buffers": "16GB",
-                "checkpoint_sync_latency_ms": 1.4,
-                "wal_bytes_generated_per_sec": 124800,
-                "autovacuum_workers_running": 1,
-            },
+        raise TargetConnectionException(
+            "Direct PostgreSQL metrics collection is unavailable without a live driver session.",
+            target=f"{host}:{port}/{database}",
         )
 
     async def inspect_users(
@@ -254,29 +233,7 @@ class PostgreSQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "username": "postgres",
-                "is_superuser": True,
-                "account_locked": False,
-                "granted_roles": ["pg_monitor", "pg_read_all_settings"],
-                "auth_plugin": "scram-sha-256",
-            },
-            {
-                "username": "dbsentinel_agent",
-                "is_superuser": False,
-                "account_locked": False,
-                "granted_roles": ["pg_monitor", "pg_read_all_settings"],
-                "auth_plugin": "scram-sha-256",
-            },
-            {
-                "username": "app_rw",
-                "is_superuser": False,
-                "account_locked": False,
-                "granted_roles": ["public"],
-                "auth_plugin": "scram-sha-256",
-            },
-        ]
+        return []
 
     async def inspect_sessions(
         self,
@@ -287,26 +244,7 @@ class PostgreSQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "session_id": 14022,
-                "username": "app_rw",
-                "client_address": "10.0.1.104:42890",
-                "database": database,
-                "state": "active",
-                "query": "SELECT order_id, customer_id, total_amount FROM orders WHERE status = 'PENDING' FOR UPDATE",
-                "time_seconds": 0.04,
-            },
-            {
-                "session_id": 14023,
-                "username": "dbsentinel_agent",
-                "client_address": "10.0.1.5:38902",
-                "database": database,
-                "state": "idle",
-                "query": "SELECT * FROM pg_stat_activity",
-                "time_seconds": 0.001,
-            },
-        ]
+        return []
 
     async def evaluate_security(
         self,
@@ -317,26 +255,4 @@ class PostgreSQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "code": "PG-SEC-001",
-                "title": "SCRAM-SHA-256 Password Encryption Enforced",
-                "severity": "HIGH",
-                "passed": True,
-                "description": "password_encryption = scram-sha-256 is active in postgresql.conf.",
-            },
-            {
-                "code": "PG-SEC-002",
-                "title": "SSL/TLS Connections Required",
-                "severity": "CRITICAL",
-                "passed": True,
-                "description": "pg_hba.conf enforces hostssl for all external client connections.",
-            },
-            {
-                "code": "PG-SEC-003",
-                "title": "Excessive Superuser Accounts",
-                "severity": "MEDIUM",
-                "passed": False,
-                "description": "More than 2 accounts possess the SUPERUSER attribute.",
-            },
-        ]
+        return []

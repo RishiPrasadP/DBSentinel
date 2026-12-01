@@ -47,6 +47,7 @@ class DatabaseUpdateRequest(BaseModel):
 
 class DatabaseResponse(BaseModel):
     id: str
+    owner_id: Optional[str] = None
     user_id: Optional[str] = None
     server_id: Optional[str] = None
     server_hostname: Optional[str] = None
@@ -66,22 +67,39 @@ class DatabaseResponse(BaseModel):
     ssl_mode: Optional[str] = None
     monitoring_config: Dict[str, Any] = {}
     collection_interval_seconds: int = 5
-    status: str = "HEALTHY"
-    health: str = "healthy"
-    size_gb: float = 42.5
-    sizeGb: float = 42.5
-    active_connections: int = 15
-    activeConnections: int = 15
-    max_connections: int = 500
-    maxConnections: int = 500
-    buffer_hit_ratio: float = 99.4
-    bufferHitRatio: float = 99.4
-    replication_lag_ms: float = 0.0
-    replicationLagMs: float = 0.0
-    qps: float = 420.0
-    p95_latency_ms: float = 1.45
+    monitoring_status: str = "PENDING"
+    status: str = "PENDING"
+    health: str = "pending"
+    is_stale: bool = False
+    last_collected_at: Optional[Any] = None
+    status_message: Optional[str] = "Database registered – Monitoring pending."
+    size_gb: Optional[float] = None
+    sizeGb: Optional[float] = None
+    active_connections: Optional[int] = None
+    activeConnections: Optional[int] = None
+    max_connections: Optional[int] = None
+    maxConnections: Optional[int] = None
+    buffer_hit_ratio: Optional[float] = None
+    bufferHitRatio: Optional[float] = None
+    replication_lag_ms: Optional[float] = None
+    replicationLagMs: Optional[float] = None
+    qps: Optional[float] = None
+    p95_latency_ms: Optional[float] = None
     created_at: Optional[Any] = None
     updated_at: Optional[Any] = None
+
+
+class DatabaseMetricsPushRequest(BaseModel):
+    active_connections: Optional[int] = None
+    max_connections: Optional[int] = None
+    size_gb: Optional[float] = None
+    buffer_hit_ratio: Optional[float] = None
+    replication_lag_ms: Optional[float] = None
+    qps: Optional[float] = None
+    p95_latency_ms: Optional[float] = None
+    cpu_usage_percent: Optional[float] = None
+    memory_usage_percent: Optional[float] = None
+    storage_usage_percent: Optional[float] = None
 
 
 class TestStepResult(BaseModel):

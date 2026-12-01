@@ -1,6 +1,6 @@
 """
 Compliance & Telemetry Reports Endpoints for DBSentinel API v1.
-PDF and executive summary generation for audits and operational reviews.
+Multi-user isolated persistence in MongoDB reports collection (zero fake pre-populated reports).
 """
 import uuid
 from datetime import datetime, timezone
@@ -9,31 +9,36 @@ from fastapi import APIRouter, Depends
 
 from backend.app.schemas.reports import ReportGenerateRequest, ReportResponse
 from backend.app.core.dependencies import get_current_user, require_role
+from backend.app.db.mongo import get_database
 
 router = APIRouter()
 
 
+def _owner(current_user: Dict[str, Any]) -> str:
+    return str(current_user.get("id") or current_user.get("_id"))
+
+
 @router.get("", response_model=List[ReportResponse])
 async def list_reports(current_user: Dict[str, Any] = Depends(get_current_user)):
+    db = get_database()
+    reports_col = db.get_collection("reports")
+    cursor = reports_col.find({"owner_id": _owner(current_user)})
+    docs = await cursor.to_list(length=200) if hasattr(cursor, "to_list") else await cursor
     return [
         ReportResponse(
-            id="rep-01",
-            title="Monthly Database Health & SLA Report - November 2026",
-            report_type="monthly_executive",
-            format="pdf",
-            status="READY",
-            generated_at=datetime.now(timezone.utc),
-            download_url="/api/v1/reports/rep-01/download",
-        ),
-        ReportResponse(
-            id="rep-02",
-            title="SOC 2 Type II Database Security & Access Posture",
-            report_type="security_audit",
-            format="pdf",
-            status="READY",
-            generated_at=datetime.now(timezone.utc),
-            download_url="/api/v1/reports/rep-02/download",
-        ),
+            id=str(d.get("id") or d.get("_id")),
+            owner_id=d.get("owner_id"),
+            title=d.get("title", "Report"),
+            category=d.get("category", "Audit"),
+            report_type=d.get("report_type", "audit"),
+            description=d.get("description", ""),
+            format=d.get("format", "PDF"),
+            status=d.get("status", "READY"),
+            download_url=d.get("download_url", ""),
+            generated_at=d.get("generated_at"),
+            created_at=d.get("created_at"),
+        )
+        for d in docs
     ]
 
 
@@ -42,13 +47,25 @@ async def generate_report(
     payload: ReportGenerateRequest,
     current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
 ):
+    owner_id = _owner(current_user)
+    db = get_database()
+    reports_col = db.get_collection("reports")
+
     rep_id = str(uuid.uuid4())
-    return ReportResponse(
-        id=rep_id,
-        title=payload.title,
-        report_type=payload.report_type,
-        format=payload.format,
-        status="READY",
-        generated_at=datetime.now(timezone.utc),
-        download_url=f"/api/v1/reports/{rep_id}/download",
-    )
+    now = datetime.now(timezone.utc)
+    doc = {
+        "_id": rep_id,
+        "id": rep_id,
+        "owner_id": owner_id,
+        "title": payload.title,
+        "category": payload.category or "Audit",
+        "report_type": payload.report_type or (payload.category or "audit").lower(),
+        "description": f"Generated {payload.category or payload.report_type or 'workspace'} report ({payload.date_range or 'Current'}).",
+        "format": payload.format,
+        "status": "READY",
+        "download_url": f"/api/v1/reports/{rep_id}/download",
+        "generated_at": now,
+        "created_at": now,
+    }
+    await reports_col.insert_one(doc)
+    return ReportResponse(**{k: v for k, v in doc.items() if k != "_id"})

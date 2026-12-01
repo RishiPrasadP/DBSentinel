@@ -25,6 +25,7 @@ AlertRuleCreate = AlertRuleCreateRequest
 
 class AlertRuleResponse(BaseModel):
     id: str
+    owner_id: Optional[str] = None
     name: str
     metric_name: str
     comparison_operator: str = ">"
@@ -41,6 +42,7 @@ class AlertRuleResponse(BaseModel):
 
 class AlertResponse(BaseModel):
     id: str
+    owner_id: Optional[str] = None
     rule_id: Optional[str] = None
     rule_name: Optional[str] = None
     title: Optional[str] = None
@@ -61,7 +63,7 @@ class AlertResponse(BaseModel):
     threshold_value: Optional[float] = None
     value: Optional[float] = None
     threshold: Optional[float] = None
-    timestamp: Optional[str] = "Just now"
+    timestamp: Optional[str] = None
     triggered_at: Optional[Any] = None
     created_at: Optional[Any] = None
     acknowledged_at: Optional[Any] = None

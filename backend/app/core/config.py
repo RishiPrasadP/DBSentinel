@@ -43,10 +43,10 @@ class Settings(BaseSettings):
     def FRONTEND_ORIGINS_LIST(self) -> List[str]:
         return self.cors_origins
 
-    # First SuperAdmin Bootstrap
-    FIRST_SUPERADMIN_EMAIL: str = "admin@sentinel.internal"
-    FIRST_SUPERADMIN_PASSWORD: str = "SentinelAdmin2026!"
-    FIRST_SUPERADMIN_NAME: str = "Dr. Sarah Jenkins"
+    # First SuperAdmin Bootstrap defaults (disabled unless explicitly configured via env)
+    FIRST_SUPERADMIN_EMAIL: str = ""
+    FIRST_SUPERADMIN_PASSWORD: str = ""
+    FIRST_SUPERADMIN_NAME: str = ""
 
     @property
     def cors_origins(self) -> List[str]:

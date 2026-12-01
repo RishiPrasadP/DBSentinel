@@ -18,7 +18,7 @@ class DatabaseUserAuditItem(BaseModel):
     auth_method: str = "SCRAM-SHA-256"
     auth_type: str = "SCRAM-SHA-256"
     status: str = "active"
-    last_login: Optional[str] = "2h ago"
+    last_login: Optional[str] = None
 
 
 DatabaseUserItem = DatabaseUserAuditItem

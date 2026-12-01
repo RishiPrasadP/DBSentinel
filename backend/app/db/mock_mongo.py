@@ -62,6 +62,10 @@ class MockAsyncCollection:
         if not query:
             return True
         for k, v in query.items():
+            if k == "$and" and isinstance(v, list):
+                if not all(self._matches(doc, subq) for subq in v):
+                    return False
+                continue
             if k == "$or" and isinstance(v, list):
                 if not any(self._matches(doc, subq) for subq in v):
                     return False
