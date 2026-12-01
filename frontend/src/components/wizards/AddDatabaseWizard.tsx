@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useToast } from '@/context/ToastContext';
-import { apiClient } from '@/services/api/apiClient';
+import { apiClient, ApiError } from '@/services/api/apiClient';
 import { mockServers } from '@/services/mock/mockData';
 import {
   ModalLayout,
@@ -410,7 +410,22 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
             : 'Check the failed steps in the trace.'),
         ok ? 'success' : 'warning'
       );
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && !err.isNetworkError) {
+        setTesting(false);
+        setTestCompleted(true);
+        setTestSuccess(false);
+        setTestSummary(err.detail);
+        setTestResults([
+          {
+            step: `HTTP Error ${err.status}`,
+            status: 'failed',
+            message: err.detail,
+          },
+        ]);
+        addToast('Connection Test Error', err.detail, 'error');
+        return;
+      }
       // Fallback simulated probe sequence when API backend is offline
       const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
       const isSslDisabled = sslMode.toLowerCase().includes('disable');
@@ -523,7 +538,12 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         monitoring_config: monitorConfig,
         collection_interval_seconds: collectionInterval,
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && !err.isNetworkError) {
+        setSubmitting(false);
+        addToast('Registration Failed', err.detail, 'error');
+        return;
+      }
       // Preserves smooth UX even when running standalone without live backend API
     }
 

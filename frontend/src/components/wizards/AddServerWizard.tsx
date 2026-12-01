@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useToast } from '@/context/ToastContext';
-import { apiClient } from '@/services/api/apiClient';
+import { apiClient, ApiError } from '@/services/api/apiClient';
 import {
   ModalLayout,
   ModalHeader,
@@ -290,7 +290,12 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
         cpu_cores: Number(cpuCores) || 16,
         ram_total_gb: Number(ramGb) || 64,
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && !err.isNetworkError) {
+        setSubmitting(false);
+        addToast('Server Registration Failed', err.detail, 'error');
+        return;
+      }
       // Allow UI preview state seamlessly
     }
 
