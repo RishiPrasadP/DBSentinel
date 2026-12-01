@@ -95,7 +95,7 @@ async def target_conn_handler(request, exc: TargetConnectionException):
 
 @app.exception_handler(DBSentinelException)
 async def base_exception_handler(request, exc: DBSentinelException):
-    return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content={"detail": exc.message})
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
 # Health check endpoint
