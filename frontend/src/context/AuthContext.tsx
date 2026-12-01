@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { apiClient } from '@/services/api/apiClient';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { apiClient, ApiError } from '@/services/api/apiClient';
 
 export interface User {
   id: string;
@@ -19,25 +19,35 @@ interface RegisterData {
   termsAccepted: boolean;
 }
 
+interface AuthResult {
+  success: boolean;
+  message?: string;
+  status?: number;
+  isNetworkError?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
-  register: (data: RegisterData) => Promise<{ success: boolean; message?: string }>;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (data: RegisterData) => Promise<AuthResult>;
   verifyEmail: (token: string) => Promise<{ success: boolean; message: string }>;
   resendVerification: (email: string) => Promise<{ success: boolean; message: string }>;
   forgotPassword: (email: string) => Promise<{ success: boolean; message: string; resetToken?: string }>;
-  resetPassword: (token: string, newPassword: string, confirmPassword: string) => Promise<{ success: boolean; message: string }>;
+  resetPassword: (token: string, newPass: string, confPass: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
 }
+
+const TOKEN_KEY = 'dbsentinel_auth_token';
+const USER_KEY = 'dbsentinel_user';
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
   token: null,
   isAuthenticated: false,
-  isLoading: true,
+  isLoading: false,
   login: async () => ({ success: false }),
   register: async () => ({ success: false }),
   verifyEmail: async () => ({ success: false, message: '' }),
@@ -47,207 +57,230 @@ const AuthContext = createContext<AuthContextType>({
   logout: () => {},
 });
 
-const DEFAULT_USER: User = {
-  id: 'usr_default_admin_01',
-  fullName: 'Dr. Sarah Jenkins',
-  email: 's.jenkins@sentinel.internal',
-  organization: 'Sentinel Global Observability',
-  isVerified: true,
-  role: 'admin',
-};
+function readStoredToken(): string | null {
+  const saved = localStorage.getItem(TOKEN_KEY);
+  if (!saved || saved.startsWith('sentinel_session_')) {
+    localStorage.removeItem(TOKEN_KEY);
+    return null;
+  }
+  return saved;
+}
+
+function readStoredUser(hasToken: boolean): User | null {
+  if (!hasToken) {
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+  const savedUser = localStorage.getItem(USER_KEY);
+  if (!savedUser) return null;
+  try {
+    return JSON.parse(savedUser) as User;
+  } catch {
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+}
+
+function formatAuthError(err: unknown, fallback: string): AuthResult {
+  if (err instanceof ApiError) {
+    return {
+      success: false,
+      message: err.detail || fallback,
+      status: err.status,
+      isNetworkError: err.isNetworkError,
+    };
+  }
+  if (err instanceof Error && err.message) {
+    return { success: false, message: err.message };
+  }
+  return { success: false, message: fallback };
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('dbsentinel_auth_token'));
-  const [user, setUser] = useState<User | null>(() => {
-    const savedUser = localStorage.getItem('dbsentinel_user');
-    if (savedUser) {
-      try {
-        return JSON.parse(savedUser);
-      } catch {
-        return DEFAULT_USER;
-      }
-    }
-    return DEFAULT_USER; // Default authenticated administrator for instant usability
-  });
+  const [token, setToken] = useState<string | null>(() => readStoredToken());
+  const [user, setUser] = useState<User | null>(() => readStoredUser(Boolean(readStoredToken())));
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
+  const logout = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    apiClient.setToken(null);
+  }, []);
+
   useEffect(() => {
-    if (token) {
-      apiClient.setToken(token);
-    }
+    apiClient.setToken(token);
   }, [token]);
 
-  const login = async (email: string, password: string) => {
+  // Verify existing stored JWT with backend when present
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    apiClient
+      .get<any>('/auth/me')
+      .then((res) => {
+        if (!active || !res.data) return;
+        const u: User = {
+          id: res.data.id,
+          fullName: res.data.full_name || res.data.fullName || res.data.email,
+          email: res.data.email,
+          organization: res.data.organization_name || res.data.organization,
+          isVerified: res.data.is_verified ?? true,
+          role: res.data.role || 'viewer',
+        };
+        setUser(u);
+        localStorage.setItem(USER_KEY, JSON.stringify(u));
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          logout();
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, logout]);
+
+  const login = async (email: string, password: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
-      // 1. Try real backend
       const res = await apiClient.post<{ access_token: string; user: any }>('/auth/login', {
-        email,
+        email: email.trim(),
         password,
       });
-      if (res.data?.access_token) {
-        const u: User = {
-          id: res.data.user.id,
-          fullName: res.data.user.full_name || res.data.user.fullName,
-          email: res.data.user.email,
-          organization: res.data.user.organization,
-          isVerified: res.data.user.is_verified ?? true,
-          role: res.data.user.role || 'admin',
-        };
-        setToken(res.data.access_token);
-        setUser(u);
-        localStorage.setItem('dbsentinel_auth_token', res.data.access_token);
-        localStorage.setItem('dbsentinel_user', JSON.stringify(u));
-        apiClient.setToken(res.data.access_token);
+
+      if (!res.data?.access_token || !res.data?.user) {
         setIsLoading(false);
-        return { success: true };
-      }
-    } catch {
-      // 2. Graceful realistic client-side fallback if backend server is not active
-      console.info('[DBSentinel Auth] Backend offline or unreachable. Validating in mock session mode.');
-      if (email.includes('@') && password.length >= 6) {
-        const fallbackUser: User = {
-          id: `usr_local_${Date.now().toString().slice(-4)}`,
-          fullName: email.split('@')[0].replace('.', ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-          email: email.toLowerCase(),
-          organization: 'Enterprise Cluster Operations',
-          isVerified: true,
-          role: 'admin',
+        return {
+          success: false,
+          message: 'Unexpected response from authentication server.',
         };
-        const mockToken = `sentinel_session_${Date.now()}`;
-        setToken(mockToken);
-        setUser(fallbackUser);
-        localStorage.setItem('dbsentinel_auth_token', mockToken);
-        localStorage.setItem('dbsentinel_user', JSON.stringify(fallbackUser));
-        setIsLoading(false);
-        return { success: true };
       }
+
+      const backendUser = res.data.user;
+      const u: User = {
+        id: backendUser.id,
+        fullName: backendUser.full_name || backendUser.fullName || backendUser.email,
+        email: backendUser.email,
+        organization: backendUser.organization_name || backendUser.organization,
+        isVerified: backendUser.is_verified ?? true,
+        role: backendUser.role || 'viewer',
+      };
+
+      setToken(res.data.access_token);
+      setUser(u);
+      localStorage.setItem(TOKEN_KEY, res.data.access_token);
+      localStorage.setItem(USER_KEY, JSON.stringify(u));
+      apiClient.setToken(res.data.access_token);
+      setIsLoading(false);
+      return { success: true };
+    } catch (err) {
+      setIsLoading(false);
+      return formatAuthError(err, 'Authentication failed. Please check your credentials.');
     }
-    setIsLoading(false);
-    return { success: false, message: 'Invalid credentials. Password must be at least 6 characters.' };
   };
 
-  const register = async (data: RegisterData) => {
+  const register = async (data: RegisterData): Promise<AuthResult> => {
     setIsLoading(true);
     try {
-      // 1. Try real backend
       const res = await apiClient.post<{ access_token: string; user: any }>('/auth/register', {
-        full_name: data.fullName,
-        email: data.email,
-        organization: data.organization,
+        full_name: data.fullName.trim(),
+        email: data.email.trim(),
+        organization_name: data.organization?.trim() || undefined,
+        organization: data.organization?.trim() || undefined,
         password: data.password,
         confirm_password: data.confirmPassword,
         terms_accepted: data.termsAccepted,
       });
-      if (res.data?.access_token) {
-        const u: User = {
-          id: res.data.user.id,
-          fullName: res.data.user.full_name || data.fullName,
-          email: res.data.user.email,
-          organization: res.data.user.organization,
-          isVerified: false,
-          role: 'admin',
+
+      if (!res.data?.user?.id || !res.data?.access_token) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: 'Registration did not return a valid account confirmation.',
         };
-        setToken(res.data.access_token);
-        setUser(u);
-        localStorage.setItem('dbsentinel_auth_token', res.data.access_token);
-        localStorage.setItem('dbsentinel_user', JSON.stringify(u));
-        apiClient.setToken(res.data.access_token);
-        setIsLoading(false);
-        return { success: true, message: 'Account created! Verification email dispatched.' };
       }
-    } catch (err: any) {
-      if (err.message?.includes('409') || err.message?.includes('already exists')) {
-        setIsLoading(false);
-        return { success: false, message: `An account with ${data.email} already exists.` };
-      }
-      // 2. Realistic local fallback
-      const fallbackUser: User = {
-        id: `usr_${Date.now().toString().slice(-6)}`,
-        fullName: data.fullName,
-        email: data.email,
-        organization: data.organization || 'Enterprise Org',
-        isVerified: false,
-        role: 'admin',
-      };
-      const mockToken = `sentinel_session_${Date.now()}`;
-      setToken(mockToken);
-      setUser(fallbackUser);
-      localStorage.setItem('dbsentinel_auth_token', mockToken);
-      localStorage.setItem('dbsentinel_user', JSON.stringify(fallbackUser));
+
       setIsLoading(false);
-      return { success: true, message: 'Registration completed! Please verify your email.' };
+      return {
+        success: true,
+        message: 'Account created successfully! Please sign in with your new credentials.',
+      };
+    } catch (err) {
+      setIsLoading(false);
+      return formatAuthError(err, 'Failed to create account. Please verify your information.');
     }
-    setIsLoading(false);
-    return { success: false, message: 'Failed to create account. Please check your information.' };
   };
 
   const verifyEmail = async (vToken: string) => {
     try {
-      const res = await apiClient.get<{ success: boolean; message: string }>(`/auth/verify-email?token=${encodeURIComponent(vToken)}`);
-      if (res.data) {
-        if (user) {
-          const updated = { ...user, isVerified: true };
-          setUser(updated);
-          localStorage.setItem('dbsentinel_user', JSON.stringify(updated));
-        }
-        return { success: true, message: res.data.message || 'Email successfully verified!' };
-      }
-    } catch {
-      // Local fallback
+      const res = await apiClient.get<{ success?: boolean; message?: string }>(
+        `/auth/verify-email?token=${encodeURIComponent(vToken)}`
+      );
       if (user) {
         const updated = { ...user, isVerified: true };
         setUser(updated);
-        localStorage.setItem('dbsentinel_user', JSON.stringify(updated));
+        localStorage.setItem(USER_KEY, JSON.stringify(updated));
       }
-      return { success: true, message: 'Email verified successfully in local session.' };
+      return {
+        success: true,
+        message: res.data?.message || 'Email verified successfully.',
+      };
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Invalid or expired verification token.');
+      return { success: false, message: formatted.message || 'Verification failed.' };
     }
-    return { success: false, message: 'Invalid or expired verification token.' };
   };
 
   const resendVerification = async (email: string) => {
-    return { success: true, message: `A new verification email has been dispatched to ${email}.` };
+    try {
+      const res = await apiClient.post<{ message?: string }>('/auth/resend-verification', { email });
+      return {
+        success: true,
+        message: res.data?.message || `Verification instructions requested for ${email}.`,
+      };
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Unable to resend verification email.');
+      return { success: false, message: formatted.message || 'Resend failed.' };
+    }
   };
 
   const forgotPassword = async (email: string) => {
     try {
-      const res = await apiClient.post<{ success: boolean; message: string; reset_token?: string }>('/auth/forgot-password', { email });
+      const res = await apiClient.post<{ message?: string; reset_token?: string }>(
+        '/auth/forgot-password',
+        { email: email.trim() }
+      );
       return {
         success: true,
-        message: res.data?.message || `Password reset link dispatched to ${email}.`,
+        message:
+          res.data?.message ||
+          `If this email is registered, password reset instructions have been sent.`,
         resetToken: res.data?.reset_token,
       };
-    } catch {
-      return {
-        success: true,
-        message: `If an account exists for ${email}, a password reset link has been dispatched.`,
-        resetToken: `rst_${Date.now()}`,
-      };
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Unable to process password reset request.');
+      return { success: false, message: formatted.message || 'Request failed.' };
     }
   };
 
   const resetPassword = async (rstToken: string, newPass: string, confPass: string) => {
     try {
-      const res = await apiClient.post<{ success: boolean; message: string }>('/auth/reset-password', {
-        token: rstToken,
+      const res = await apiClient.post<{ message?: string }>('/auth/reset-password', {
+        token: rstToken.trim(),
         new_password: newPass,
         confirm_password: confPass,
       });
-      return { success: true, message: res.data?.message || 'Password reset successfully!' };
-    } catch (err: any) {
-      if (newPass === confPass && newPass.length >= 8) {
-        return { success: true, message: 'Password updated successfully. You may now log in.' };
-      }
-      return { success: false, message: err.message || 'Password reset failed. Ensure passwords match and meet 8+ char rule.' };
+      return {
+        success: true,
+        message: res.data?.message || 'Password reset successfully. Please sign in.',
+      };
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Password reset failed.');
+      return { success: false, message: formatted.message || 'Password reset failed.' };
     }
-  };
-
-  const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('dbsentinel_auth_token');
-    localStorage.removeItem('dbsentinel_user');
-    apiClient.setToken(null);
   };
 
   return (
@@ -255,7 +288,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         token,
-        isAuthenticated: !!token || !!user,
+        isAuthenticated: Boolean(token && user),
         isLoading,
         login,
         register,

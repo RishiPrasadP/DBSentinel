@@ -1,33 +1,53 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
   const { addToast } = useToast();
 
-  const [email, setEmail] = useState('s.jenkins@sentinel.internal');
-  const [password, setPassword] = useState('SentinelAdmin2026!');
+  const registeredEmail = (location.state as { registeredEmail?: string } | null)?.registeredEmail;
+
+  const [email, setEmail] = useState(registeredEmail || '');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || submittingRef.current) return;
     setErrorMessage(null);
+
+    if (!email.trim() || !password) {
+      setErrorMessage('Please enter both your email address and password.');
+      return;
+    }
+
+    submittingRef.current = true;
     setIsLoading(true);
+    try {
+      const result = await login(email, password);
 
-    const result = await login(email, password);
-    setIsLoading(false);
-
-    if (result.success) {
-      addToast('Welcome back', `Authenticated as ${email}.`, 'success');
-      navigate('/dashboard');
-    } else {
-      setErrorMessage(result.message || 'Invalid corporate credentials.');
-      addToast('Authentication Failed', 'Please verify your corporate email and password.', 'error');
+      if (result.success) {
+        addToast('Welcome back', `Authenticated as ${email.trim()}.`, 'success');
+        navigate('/dashboard');
+      } else {
+        const msg = result.message || 'Invalid email or password.';
+        setErrorMessage(msg);
+        addToast(
+          result.isNetworkError ? 'Backend Connection Error' : 'Authentication Failed',
+          msg,
+          'error'
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+      setIsLoading(false);
     }
   };
 
@@ -86,6 +106,16 @@ export const LoginPage: React.FC = () => {
                 Enter your corporate credentials or single sign-on identity
               </p>
             </div>
+
+            {/* Registration success banner */}
+            {registeredEmail && !errorMessage && (
+              <div className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>
+                  Account created for <strong className="font-mono">{registeredEmail}</strong>. Sign in to continue.
+                </span>
+              </div>
+            )}
 
             {/* Error Message */}
             {errorMessage && (

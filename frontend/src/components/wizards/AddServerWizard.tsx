@@ -1,6 +1,25 @@
 import React, { useState } from 'react';
 import { useToast } from '@/context/ToastContext';
+<<<<<<< Updated upstream
 import { apiClient } from '@/services/api/apiClient';
+=======
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  WizardProgress,
+  WizardStep,
+  FormField,
+  FormSelect,
+  PasswordField,
+  SelectionCard,
+  StatusIndicator,
+  DiagnosticResult,
+  DiagnosticStepItem,
+  MultiSelectTags,
+} from '@/components/ui';
+>>>>>>> Stashed changes
 
 export interface AddServerWizardProps {
   isOpen: boolean;
@@ -107,8 +126,18 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
         description,
         tags: newServerPayload.tags,
       });
+<<<<<<< Updated upstream
     } catch {
       console.info('[AddServerWizard] Saved to client workspace state.');
+=======
+    } catch (err) {
+      if (err instanceof ApiError && !err.isNetworkError) {
+        setSubmitting(false);
+        addToast('Server Registration Failed', err.detail, 'error');
+        return;
+      }
+      // Allow UI preview state seamlessly
+>>>>>>> Stashed changes
     }
 
     addToast('Server Node Registered', `Host ${newServerPayload.hostname} added to cluster fleet.`, 'success');

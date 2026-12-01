@@ -314,18 +314,19 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             className="flex items-center gap-2 cursor-pointer p-1 rounded-lg hover:bg-theme-subtle transition-colors"
           >
             <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs ring-1 ring-blue-400/30 shadow-xs">
-              {(user?.fullName || 'Sarah Jenkins')
+              {(user?.fullName || user?.email || 'U')
                 .split(' ')
                 .map((n) => n[0])
                 .slice(0, 2)
-                .join('')}
+                .join('')
+                .toUpperCase()}
             </div>
             <div className="hidden lg:flex flex-col text-left">
               <span className="font-bold text-xs leading-tight text-theme-text truncate max-w-[130px]">
-                {user?.fullName || 'Dr. Sarah Jenkins'}
+                {user?.fullName || 'Operator'}
               </span>
               <span className="text-[10px] text-theme-subtle leading-tight font-mono capitalize">
-                {user?.role || 'Super Admin'}
+                {user?.role || 'viewer'}
               </span>
             </div>
             <span className="material-symbols-outlined text-theme-muted text-[18px]">
@@ -336,8 +337,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           {profileOpen && (
             <div className="absolute right-0 top-full mt-2 w-52 bg-theme-card border border-theme-border rounded-xl shadow-xl py-1.5 z-50 animate-slide-in text-xs">
               <div className="px-3 py-2 border-b border-theme-border/60">
-                <p className="font-bold text-theme-text">{user?.fullName || 'Dr. Sarah Jenkins'}</p>
-                <p className="text-theme-muted text-[11px] truncate">{user?.email || 's.jenkins@sentinel.internal'}</p>
+                <p className="font-bold text-theme-text">{user?.fullName || 'Operator'}</p>
+                <p className="text-theme-muted text-[11px] truncate">{user?.email || '—'}</p>
               </div>
 
               <button
