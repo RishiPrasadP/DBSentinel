@@ -10,7 +10,7 @@ from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from cryptography.fernet import Fernet
 from backend.app.core.config import settings
 
-# Initialize Argon2 Password Hasher
+
 _pwd_hasher = PasswordHasher(
     time_cost=3,
     memory_cost=65536,
