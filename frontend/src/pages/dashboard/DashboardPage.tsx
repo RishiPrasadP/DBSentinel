@@ -478,7 +478,7 @@ export const DashboardPage: React.FC = () => {
                 placeholder="Filter hostname or region..."
                 value={serverSearch}
                 onChange={(e) => setServerSearch(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-theme-base border border-theme-border rounded-lg text-theme-text placeholder-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-theme-base border border-theme-border rounded-lg text-theme-text placeholder:text-theme-muted focus:outline-none focus:border-blue-500 transition-colors"
               />
             </div>
           </div>

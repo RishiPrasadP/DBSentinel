@@ -3,6 +3,12 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { mockAlerts } from '@/services/mock/mockData';
 import { AlertItem } from '@/types';
 import { useToast } from '@/context/ToastContext';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  FormField,
+} from '@/components/ui';
 
 export const AlertsPage: React.FC = () => {
   const { addToast } = useToast();
@@ -143,7 +149,7 @@ export const AlertsPage: React.FC = () => {
             <span className="font-label-md text-xs text-on-surface-variant font-semibold uppercase tracking-wider">
               High (P2)
             </span>
-            <span className="w-8 h-8 rounded-lg bg-amber-50 text-warning flex items-center justify-center">
+            <span className="w-8 h-8 rounded-lg bg-amber-500/12 border border-amber-500/25 text-warning flex items-center justify-center">
               <span className="material-symbols-outlined text-[18px]">warning</span>
             </span>
           </div>
@@ -185,7 +191,7 @@ export const AlertsPage: React.FC = () => {
             <span className="font-label-md text-xs text-on-surface-variant font-semibold uppercase tracking-wider">
               Resolved (24h)
             </span>
-            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-healthy flex items-center justify-center">
+            <span className="w-8 h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/25 text-healthy flex items-center justify-center">
               <span className="material-symbols-outlined text-[18px]">task_alt</span>
             </span>
           </div>
@@ -341,12 +347,12 @@ export const AlertsPage: React.FC = () => {
                   <span className="font-mono text-xs text-outline">{selectedAlert.id}</span>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
                     selectedAlert.status === 'active'
-                      ? 'bg-red-50 text-red-700'
+                      ? 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-400'
                       : selectedAlert.status === 'acknowledged'
-                      ? 'bg-amber-50 text-amber-700'
-                      : 'bg-emerald-50 text-emerald-700'
+                      ? 'bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-400'
+                      : 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
                   {selectedAlert.status}
@@ -386,12 +392,12 @@ export const AlertsPage: React.FC = () => {
               </div>
 
               {selectedAlert.recommendedAction && (
-                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs">
-                  <div className="flex items-center gap-1.5 font-bold mb-1">
+                <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/25 text-theme-text text-xs">
+                  <div className="flex items-center gap-1.5 font-bold mb-1 text-blue-600 dark:text-blue-400">
                     <span className="material-symbols-outlined text-[16px]">lightbulb</span>
                     <span>Automated Remediation Advisor</span>
                   </div>
-                  <p className="leading-relaxed text-[11px]">{selectedAlert.recommendedAction}</p>
+                  <p className="leading-relaxed text-[11px] text-theme-muted">{selectedAlert.recommendedAction}</p>
                 </div>
               )}
 
@@ -426,60 +432,63 @@ export const AlertsPage: React.FC = () => {
       </div>
 
       {/* Configure Alert Rules Modal */}
-      {showConfigModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xl p-6 text-xs">
-            <h3 className="font-headline-md text-base font-bold text-on-surface mb-2">
-              Alert Trigger Rules &amp; Thresholds
-            </h3>
-            <div className="space-y-3 mt-3">
-              <div>
-                <label className="block font-semibold mb-1">Replication Lag Threshold (SLA)</label>
-                <input
-                  type="text"
-                  defaultValue="2,000 ms"
-                  className="w-full p-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Connection Pool Warning Ceiling</label>
-                <input
-                  type="text"
-                  defaultValue="85% capacity"
-                  className="w-full p-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Buffer Cache Alert Floor</label>
-                <input
-                  type="text"
-                  defaultValue="95.0% hit ratio"
-                  className="w-full p-2 rounded-lg bg-surface-container-low border border-outline-variant/40 font-mono"
-                />
-              </div>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
+      <ModalLayout
+        isOpen={showConfigModal}
+        onClose={() => setShowConfigModal(false)}
+        maxWidthClass="max-w-md"
+        ariaLabel="Alert Trigger Rules & Thresholds"
+      >
+        <ModalHeader
+          title="Alert Trigger Rules & Thresholds"
+          subtitle="Configure automated SLA breach thresholds and triggers"
+          icon="tune"
+          onClose={() => setShowConfigModal(false)}
+        />
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+          <FormField
+            label="Replication Lag Threshold (SLA)"
+            mono
+            defaultValue="2,000 ms"
+          />
+          <FormField
+            label="Connection Pool Warning Ceiling"
+            mono
+            defaultValue="85% capacity"
+          />
+          <FormField
+            label="Buffer Cache Alert Floor"
+            mono
+            defaultValue="95.0% hit ratio"
+          />
+        </div>
+        <ModalFooter
+          rightContent={
+            <>
               <button
                 type="button"
                 onClick={() => setShowConfigModal(false)}
-                className="px-3 py-1.5 rounded-lg border border-outline-variant/50 text-xs font-semibold"
+                className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  addToast('Alert Rules Updated', 'Threshold parameters and webhook targets saved.', 'success');
+                  addToast(
+                    'Alert Rules Updated',
+                    'Threshold parameters and webhook targets saved.',
+                    'success'
+                  );
                   setShowConfigModal(false);
                 }}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold shadow-xs hover:bg-blue-700 transition-colors"
+                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold shadow-xs hover:bg-blue-700 transition-colors"
               >
                 Save Thresholds
               </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          }
+        />
+      </ModalLayout>
     </div>
   );
 };

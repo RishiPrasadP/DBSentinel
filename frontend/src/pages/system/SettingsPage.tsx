@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { FormSelect } from '@/components/ui';
 
 export const SettingsPage: React.FC = () => {
   const { theme, setTheme } = useTheme();
   const { addToast } = useToast();
   const [activeSection, setActiveSection] = useState<'general' | 'organization' | 'security' | 'monitoring'>('general');
   const [backendUrl, setBackendUrl] = useState('http://127.0.0.1:8000/api/v1');
+  const [timezone, setTimezone] = useState('UTC');
   const [retentionDays, setRetentionDays] = useState('90');
   const [sessionTimeout, setSessionTimeout] = useState('30');
   const [mfaEnforced, setMfaEnforced] = useState(true);
@@ -83,18 +85,18 @@ export const SettingsPage: React.FC = () => {
                 ))}
               </div>
 
-              <div className="pt-4 border-t border-theme-border">
-                <label className="block font-semibold mb-1 text-theme-text">Timezone Display</label>
-                <select
-                  aria-label="Timezone"
-                  defaultValue="UTC"
-                  className="p-2 rounded-lg bg-theme-base border border-theme-border max-w-xs w-full text-xs text-theme-text focus:outline-none focus:border-blue-500"
-                >
-                  <option value="UTC">Coordinated Universal Time (UTC)</option>
-                  <option value="EST">US Eastern Time (UTC-5)</option>
-                  <option value="PST">US Pacific Time (UTC-8)</option>
-                  <option value="IST">India Standard Time (UTC+5:30)</option>
-                </select>
+              <div className="pt-4 border-t border-theme-border max-w-xs">
+                <FormSelect
+                  label="Timezone Display"
+                  value={timezone}
+                  onChange={setTimezone}
+                  options={[
+                    { value: 'UTC', label: 'Coordinated Universal Time (UTC)' },
+                    { value: 'EST', label: 'US Eastern Time (UTC-5)' },
+                    { value: 'PST', label: 'US Pacific Time (UTC-8)' },
+                    { value: 'IST', label: 'India Standard Time (UTC+5:30)' },
+                  ]}
+                />
               </div>
             </div>
           )}
@@ -159,18 +161,17 @@ export const SettingsPage: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <label className="block font-semibold mb-1 text-theme-text">Session Inactivity Timeout</label>
-                  <select
-                    aria-label="Session Inactivity Timeout"
+                <div className="max-w-xs">
+                  <FormSelect
+                    label="Session Inactivity Timeout"
                     value={sessionTimeout}
-                    onChange={(e) => setSessionTimeout(e.target.value)}
-                    className="p-2 rounded-lg bg-theme-base border border-theme-border max-w-xs w-full text-xs text-theme-text focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="15">15 Minutes</option>
-                    <option value="30">30 Minutes (Recommended)</option>
-                    <option value="60">1 Hour</option>
-                  </select>
+                    onChange={setSessionTimeout}
+                    options={[
+                      { value: '15', label: '15 Minutes' },
+                      { value: '30', label: '30 Minutes (Recommended)' },
+                      { value: '60', label: '1 Hour' },
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -187,18 +188,17 @@ export const SettingsPage: React.FC = () => {
                 </p>
               </div>
 
-              <div>
-                <label className="block font-semibold mb-1 text-theme-text">Rolling Metrics Retention Policy</label>
-                <select
-                  aria-label="Rolling Metrics Retention Policy"
+              <div className="max-w-xs">
+                <FormSelect
+                  label="Rolling Metrics Retention Policy"
                   value={retentionDays}
-                  onChange={(e) => setRetentionDays(e.target.value)}
-                  className="p-2 rounded-lg bg-theme-base border border-theme-border max-w-xs w-full text-xs text-theme-text focus:outline-none focus:border-blue-500"
-                >
-                  <option value="30">30 Days (Standard)</option>
-                  <option value="90">90 Days (Enterprise SOC2)</option>
-                  <option value="365">1 Year (Long-term Compliance)</option>
-                </select>
+                  onChange={setRetentionDays}
+                  options={[
+                    { value: '30', label: '30 Days (Standard)' },
+                    { value: '90', label: '90 Days (Enterprise SOC2)' },
+                    { value: '365', label: '1 Year (Long-term Compliance)' },
+                  ]}
+                />
               </div>
             </div>
           )}

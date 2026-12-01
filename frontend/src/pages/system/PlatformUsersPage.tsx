@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import {
+  ModalLayout,
+  ModalHeader,
+  ModalFooter,
+  FormField,
+  FormSelect,
+} from '@/components/ui';
 
 interface PlatformUser {
   id: string;
@@ -79,7 +86,7 @@ export const PlatformUsersPage: React.FC = () => {
         title="Platform Console Administrators"
         subtitle="Manage human team members with authorized access to DBSentinel Console (Strict invitation-only model)"
         badge={
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
             {users.length} Console Admins
           </span>
         }
@@ -143,62 +150,62 @@ export const PlatformUsersPage: React.FC = () => {
         </div>
       </div>
 
-      {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-surface-container-lowest border border-outline-variant/40 rounded-2xl shadow-xl p-6">
-            <h3 className="font-headline-md text-base font-bold text-on-surface mb-2">
-              Invite Platform User
-            </h3>
-            <p className="text-xs text-on-surface-variant mb-4">
-              An encrypted one-time invitation link will be sent to the provided address.
-            </p>
-            <form onSubmit={handleInvite} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold mb-1">Corporate Email</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="e.g. colleague@sentinel.internal"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  className="w-full p-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Platform Role</label>
-                <select
-                  aria-label="Platform Role"
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value)}
-                  className="w-full p-2 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs"
-                >
-                  <option value="Super Admin">Super Admin</option>
-                  <option value="Database Admin">Database Admin</option>
-                  <option value="Security Analyst">Security Analyst</option>
-                  <option value="Monitoring Analyst">Monitoring Analyst</option>
-                  <option value="Viewer">Viewer</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3">
+      <ModalLayout
+        isOpen={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        maxWidthClass="max-w-md"
+        ariaLabel="Invite Platform User"
+      >
+        <ModalHeader
+          title="Invite Platform User"
+          subtitle="An encrypted one-time invitation link will be sent to the provided address"
+          icon="person_add"
+          onClose={() => setShowInviteModal(false)}
+        />
+        <form onSubmit={handleInvite} className="flex flex-col flex-1 min-h-0">
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+            <FormField
+              label="Corporate Email"
+              required
+              type="email"
+              placeholder="e.g. colleague@sentinel.internal"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+            />
+            <FormSelect
+              label="Platform Role"
+              value={inviteRole}
+              onChange={setInviteRole}
+              options={[
+                { value: 'Super Admin', label: 'Super Admin' },
+                { value: 'Database Admin', label: 'Database Admin' },
+                { value: 'Security Analyst', label: 'Security Analyst' },
+                { value: 'Monitoring Analyst', label: 'Monitoring Analyst' },
+                { value: 'Viewer', label: 'Viewer' },
+              ]}
+            />
+          </div>
+          <ModalFooter
+            rightContent={
+              <>
                 <button
                   type="button"
                   onClick={() => setShowInviteModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-outline-variant/50 text-xs font-semibold"
+                  className="px-4 py-2 rounded-xl border border-theme-border hover:bg-theme-subtle text-xs font-semibold text-theme-text"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-3.5 py-1.5 rounded-lg bg-secondary text-on-secondary font-semibold text-xs shadow-xs"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"
                 >
                   Send Invitation
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+              </>
+            }
+          />
+        </form>
+      </ModalLayout>
     </div>
   );
 };

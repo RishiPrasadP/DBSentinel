@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { FormSelect } from '@/components/ui';
 import {
   ResponsiveContainer,
   BarChart,
@@ -106,18 +107,19 @@ export const ReportsPage: React.FC = () => {
           </span>
         }
         actions={
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Date Range Filter"
+          <div className="w-48">
+            <FormSelect
+              compact
+              ariaLabel="Date Range Filter"
               value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="bg-surface-container-low border border-outline-variant/40 rounded-lg px-3 py-1.5 text-xs text-on-surface"
-            >
-              <option value="Last 7 Days">Last 7 Days</option>
-              <option value="Last 30 Days">Last 30 Days</option>
-              <option value="Current Quarter">Current Quarter (Q4 2026)</option>
-              <option value="Year to Date">Year to Date (2026)</option>
-            </select>
+              onChange={setDateRange}
+              options={[
+                { value: 'Last 7 Days', label: 'Last 7 Days' },
+                { value: 'Last 30 Days', label: 'Last 30 Days' },
+                { value: 'Current Quarter', label: 'Current Quarter (Q4 2026)' },
+                { value: 'Year to Date', label: 'Year to Date (2026)' },
+              ]}
+            />
           </div>
         }
       />

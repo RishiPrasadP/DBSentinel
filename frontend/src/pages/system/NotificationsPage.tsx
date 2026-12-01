@@ -84,7 +84,7 @@ export const NotificationsPage: React.FC = () => {
               {unreadCount} Unread
             </span>
           ) : (
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-label-xs text-xs font-semibold">
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
               All Caught Up
             </span>
           )
@@ -143,14 +143,14 @@ export const NotificationsPage: React.FC = () => {
             >
               <div className="flex items-start gap-3">
                 <div
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center flex-shrink-0 ${
                     item.category === 'critical'
-                      ? 'bg-red-50 text-error'
+                      ? 'bg-rose-500/12 border-rose-500/25 text-error'
                       : item.category === 'warning'
-                      ? 'bg-amber-50 text-warning'
+                      ? 'bg-amber-500/12 border-amber-500/25 text-warning'
                       : item.category === 'security'
-                      ? 'bg-emerald-50 text-healthy'
-                      : 'bg-blue-50 text-secondary'
+                      ? 'bg-emerald-500/12 border-emerald-500/25 text-healthy'
+                      : 'bg-blue-500/12 border-blue-500/25 text-secondary'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[18px]">
