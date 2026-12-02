@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { mockDatabases } from '@/services/mock/mockData';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import { mapDatabaseResponse } from '@/utils/mappers';
 import { DatabaseInstance } from '@/types';
 import { useToast } from '@/context/ToastContext';
 import { AddDatabaseWizard } from '@/components/wizards/AddDatabaseWizard';
@@ -13,11 +14,18 @@ import {
   ModalFooter,
   ConfirmationDialog,
 } from '@/components/ui';
+import {
+  EmptyStateCard,
+  ErrorStateBanner,
+  SkeletonCardGrid,
+} from '@/components/ui/EmptyStateCard';
 
 export const DatabasesPage: React.FC = () => {
   const { addToast } = useToast();
-  const [databases, setDatabases] = useState<DatabaseInstance[]>(mockDatabases);
-  const [selectedDbId, setSelectedDbId] = useState<string>(mockDatabases[0]?.id || '');
+  const [databases, setDatabases] = useState<DatabaseInstance[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedDbId, setSelectedDbId] = useState<string>('');
   const [engineFilter, setEngineFilter] = useState('All');
   const [envFilter, setEnvFilter] = useState('All');
   const [healthFilter, setHealthFilter] = useState('All');
@@ -30,6 +38,27 @@ export const DatabasesPage: React.FC = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [editName, setEditName] = useState('');
   const [editMaxConns, setEditMaxConns] = useState('500');
+
+  const loadDatabases = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.get<any[]>('/databases');
+      const mapped = (Array.isArray(res?.data) ? res.data : []).map(mapDatabaseResponse);
+      setDatabases(mapped);
+      setSelectedDbId((prev) =>
+        prev && mapped.some((d) => d.id === prev) ? prev : mapped[0]?.id || ''
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : 'Failed to load databases.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDatabases(true);
+  }, [loadDatabases]);
 
   const filtered = databases.filter((db) => {
     if (engineFilter !== 'All' && !db.engine.toLowerCase().includes(engineFilter.toLowerCase())) {
@@ -54,36 +83,45 @@ export const DatabasesPage: React.FC = () => {
     setShowEditModal(true);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDb || !editName.trim()) return;
-    setDatabases((prev) =>
-      prev.map((d) =>
-        d.id === selectedDb.id
-          ? {
-              ...d,
-              name: editName.trim(),
-              maxConnections: Number(editMaxConns) || d.maxConnections,
-            }
-          : d
-      )
-    );
-    setShowEditModal(false);
-    addToast('Database Updated', `Updated settings for ${editName.trim()}.`, 'success');
+    try {
+      const updated = await apiClient.put<any>(`/databases/${selectedDb.id}`, {
+        name: editName.trim(),
+        display_name: editName.trim(),
+        max_connections: Number(editMaxConns) || selectedDb.maxConnections || undefined,
+      });
+      const mapped = mapDatabaseResponse(updated.data);
+      setDatabases((prev) => prev.map((d) => (d.id === selectedDb.id ? mapped : d)));
+      setShowEditModal(false);
+      addToast('Database Updated', `Updated settings for ${mapped.name}.`, 'success');
+    } catch (err) {
+      addToast('Update Failed', err instanceof ApiError ? err.detail : 'Failed to update database.', 'error');
+    }
   };
 
-  const handleDeleteDb = () => {
+  const handleDeleteDb = async () => {
     if (!selectedDb) return;
     const removedName = selectedDb.name;
-    const remaining = databases.filter((d) => d.id !== selectedDb.id);
-    setDatabases(remaining);
-    setSelectedDbId(remaining[0]?.id || '');
-    setShowDeleteConfirm(false);
-    addToast('Database Removed', `${removedName} detached from monitoring.`, 'info');
+    const targetId = selectedDb.id;
+    try {
+      await apiClient.delete(`/databases/${targetId}`);
+      const remaining = databases.filter((d) => d.id !== targetId);
+      setDatabases(remaining);
+      setSelectedDbId(remaining[0]?.id || '');
+      setShowDeleteConfirm(false);
+      addToast('Database Removed', `${removedName} removed from monitoring.`, 'info');
+    } catch (err) {
+      setShowDeleteConfirm(false);
+      addToast('Delete Failed', err instanceof ApiError ? err.detail : 'Failed to delete database.', 'error');
+    }
   };
 
   const healthyCount = databases.filter((d) => d.health === 'healthy').length;
   const criticalCount = databases.filter((d) => d.health === 'critical').length;
+  const activeConnsTotal = databases.reduce((acc, d) => acc + (d.activeConnections || 0), 0);
+  const monitoredWithData = databases.filter((d) => d.activeConnections !== null);
 
   return (
     <div className="space-y-6">
@@ -166,6 +204,9 @@ export const DatabasesPage: React.FC = () => {
         </div>
       </div>
 
+      {error && <ErrorStateBanner message={error} onRetry={() => void loadDatabases(true)} />}
+      {loading && <SkeletonCardGrid count={4} />}
+
       {/* KPI Metric Bento (4 Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl bg-theme-card border border-theme-border shadow-card flex flex-col justify-between">
@@ -228,19 +269,21 @@ export const DatabasesPage: React.FC = () => {
 
         <div className="p-4 rounded-xl bg-theme-card border border-theme-border shadow-card flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-theme-muted font-semibold">Fleet Queries / Sec</span>
+            <span className="text-xs text-theme-muted font-semibold">Active Connections</span>
             <div className="w-8 h-8 rounded-lg bg-blue-500/12 border border-blue-500/25 flex items-center justify-center text-blue-500">
-              <span className="material-symbols-outlined text-[18px]">speed</span>
+              <span className="material-symbols-outlined text-[18px]">hub</span>
             </div>
           </div>
           <div>
             <span className="text-2xl text-theme-text font-bold leading-none tabular-nums">
-              14,290
+              {monitoredWithData.length > 0 ? activeConnsTotal.toLocaleString() : '0'}
             </span>
             <div className="flex items-center justify-between mt-2 pt-2 border-t border-theme-border text-[11px]">
-              <span className="text-theme-muted">Buffer Hit</span>
+              <span className="text-theme-muted">Telemetry Feed</span>
               <span className="text-blue-600 dark:text-blue-400 font-semibold">
-                99.4% Memory Served
+                {monitoredWithData.length > 0
+                  ? `${monitoredWithData.length} Streaming`
+                  : 'Pending Collector'}
               </span>
             </div>
           </div>
@@ -280,10 +323,34 @@ export const DatabasesPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-theme-border">
-              {filtered.length === 0 ? (
+              {loading ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-theme-muted text-xs">
-                    No databases match the active filters.
+                    Loading databases...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-6">
+                    <EmptyStateCard
+                      compact
+                      icon="database"
+                      title={databases.length === 0 ? 'No Databases Registered' : 'No Matching Databases'}
+                      description={
+                        databases.length === 0
+                          ? 'Register your first database instance to begin real-time monitoring and health tracking.'
+                          : 'No databases match the active filters.'
+                      }
+                      primaryAction={
+                        databases.length === 0
+                          ? {
+                              label: 'Register Database',
+                              icon: 'add_circle',
+                              onClick: () => setShowRegisterModal(true),
+                            }
+                          : undefined
+                      }
+                    />
                   </td>
                 </tr>
               ) : (
@@ -356,31 +423,37 @@ export const DatabasesPage: React.FC = () => {
                         {db.version}
                       </td>
                       <td className="px-3 py-3">
-                        <div className="flex flex-col gap-1">
-                          <div className="flex justify-between text-[10px]">
-                            <span className="text-theme-text font-medium">
-                              {db.sizeGb} GB <span className="text-theme-muted">/ 5 TB</span>
-                            </span>
-                            <span className="text-blue-600 dark:text-blue-400 font-semibold">
-                              {((db.sizeGb / 5000) * 100).toFixed(0)}%
-                            </span>
+                        {db.sizeGb !== null ? (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex justify-between text-[10px]">
+                              <span className="text-theme-text font-medium">
+                                {db.sizeGb} GB
+                              </span>
+                              <span className="text-blue-600 dark:text-blue-400 font-semibold">
+                                {((db.sizeGb / 5000) * 100).toFixed(1)}%
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-theme-subtle overflow-hidden">
+                              <div
+                                className="h-full bg-blue-500 rounded-full"
+                                style={{ width: `${Math.min(100, (db.sizeGb / 5000) * 100)}%` }}
+                              />
+                            </div>
                           </div>
-                          <div className="w-full h-1.5 rounded-full bg-theme-subtle overflow-hidden">
-                            <div
-                              className="h-full bg-blue-500 rounded-full"
-                              style={{ width: `${Math.min(100, (db.sizeGb / 5000) * 100)}%` }}
-                            />
-                          </div>
-                        </div>
+                        ) : (
+                          <span className="text-theme-muted font-mono">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right font-mono">
                         <span className="text-theme-text font-bold">
-                          {db.activeConnections}
+                          {db.activeConnections ?? '—'}
                         </span>
-                        <span className="text-theme-muted text-[10px]">
-                          {' '}
-                          / {db.maxConnections}
-                        </span>
+                        {db.maxConnections !== null && (
+                          <span className="text-theme-muted text-[10px]">
+                            {' '}
+                            / {db.maxConnections}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-theme-muted tabular-nums text-[11px]">
                         {db.lastMonitored}
@@ -414,7 +487,9 @@ export const DatabasesPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-theme-muted tabular-nums hidden md:inline mr-1">
                 Buffer Cache Hit:{' '}
-                <strong className="text-emerald-500">{selectedDb.bufferHitRatio}%</strong>
+                <strong className="text-emerald-500">
+                  {selectedDb.bufferHitRatio !== null ? `${selectedDb.bufferHitRatio}%` : '—'}
+                </strong>
               </span>
               <button
                 type="button"
@@ -477,11 +552,12 @@ export const DatabasesPage: React.FC = () => {
                     Active Client Connections
                   </span>
                   <span className="text-2xl font-bold text-theme-text tabular-nums">
-                    {selectedDb.activeConnections}
+                    {selectedDb.activeConnections ?? '—'}
                   </span>
                   <span className="text-theme-muted text-[11px] block mt-1">
-                    Out of {selectedDb.maxConnections} allowed pool slots (
-                    {((selectedDb.activeConnections / selectedDb.maxConnections) * 100).toFixed(0)}%)
+                    {selectedDb.activeConnections !== null && selectedDb.maxConnections
+                      ? `Out of ${selectedDb.maxConnections} allowed pool slots (${((selectedDb.activeConnections / selectedDb.maxConnections) * 100).toFixed(0)}%)`
+                      : selectedDb.statusMessage || 'Monitoring pending collector connection'}
                   </span>
                 </div>
                 <div className="p-4 bg-theme-base border border-theme-border rounded-xl">
@@ -489,124 +565,93 @@ export const DatabasesPage: React.FC = () => {
                     Buffer Cache Hit Ratio
                   </span>
                   <span className="text-2xl font-bold text-emerald-500 tabular-nums">
-                    {selectedDb.bufferHitRatio}%
+                    {selectedDb.bufferHitRatio !== null ? `${selectedDb.bufferHitRatio}%` : '—'}
                   </span>
-                  <span className="text-emerald-600 dark:text-emerald-400 text-[11px] block mt-1 font-semibold">
-                    Optimal (Target &gt; 99.0%)
+                  <span className="text-theme-muted text-[11px] block mt-1 font-semibold">
+                    {selectedDb.bufferHitRatio !== null
+                      ? selectedDb.bufferHitRatio >= 95
+                        ? 'Optimal cache efficiency'
+                        : 'Below 95% target'
+                      : 'Awaiting telemetry samples'}
                   </span>
                 </div>
                 <div className="p-4 bg-theme-base border border-theme-border rounded-xl">
                   <span className="text-theme-muted block mb-1 font-semibold">Replication Lag</span>
                   <span
                     className={`text-2xl font-bold tabular-nums ${
-                      selectedDb.replicationLagMs > 2000 ? 'text-rose-500' : 'text-theme-text'
+                      (selectedDb.replicationLagMs ?? 0) > 2000 ? 'text-rose-500' : 'text-theme-text'
                     }`}
                   >
-                    {selectedDb.replicationLagMs.toLocaleString()} ms
+                    {selectedDb.replicationLagMs !== null
+                      ? `${selectedDb.replicationLagMs.toLocaleString()} ms`
+                      : '—'}
                   </span>
                   <span className="text-theme-muted text-[11px] block mt-1">
-                    {selectedDb.replicationLagMs > 2000
+                    {selectedDb.replicationLagMs === null
+                      ? 'Pending telemetry feed'
+                      : selectedDb.replicationLagMs > 2000
                       ? 'Exceeding 2.0s SLA limit'
-                      : 'Synchronized with primary node'}
+                      : 'Within replication threshold'}
                   </span>
                 </div>
               </div>
             )}
 
             {activeTab === 'performance' && (
-              <div className="space-y-3">
-                <h3 className="font-bold text-sm text-theme-text">
-                  Execution Latency &amp; Lock Profiler
-                </h3>
-                <div className="p-4 bg-theme-base border border-theme-border rounded-xl space-y-2 text-theme-muted">
-                  <p>
-                    P95 transaction latency on{' '}
-                    <strong className="text-theme-text">{selectedDb.name}</strong> is currently 1.48ms.
-                    No deadlock graphs detected in transaction logs.
-                  </p>
-                  <div className="grid grid-cols-2 gap-4 mt-2 font-mono text-[11px]">
-                    <div>
-                      Transactions / sec: <strong className="text-theme-text">1,840 TPS</strong>
-                    </div>
-                    <div>
-                      Cache Invalidation Rate: <strong className="text-theme-text">0.02%</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <EmptyStateCard
+                compact
+                icon="speed"
+                title="No Real-Time Latency Samples"
+                description={`Connect telemetry metrics ingestion for ${selectedDb.name} to inspect live QPS, latency percentiles, and lock statistics.`}
+              />
             )}
 
             {activeTab === 'schema' && (
-              <div className="space-y-3">
-                <h3 className="font-bold text-sm text-theme-text">
-                  Database Objects &amp; Partition Health
-                </h3>
-                <div className="p-4 bg-theme-base border border-theme-border rounded-xl text-theme-muted space-y-2">
-                  <p>
-                    Containing 34 partitioned tables, 142 B-Tree indexes, and 4 materialized views.
-                  </p>
-                  <p className="text-[11px]">
-                    Largest table:{' '}
-                    <code className="font-mono text-theme-text">orders_partition_2026</code> (480 GB, 42.1M tuples).
-                  </p>
-                </div>
-              </div>
+              <EmptyStateCard
+                compact
+                icon="schema"
+                title="No Schema Metadata Collected"
+                description={`Schema catalog inspection for ${selectedDb.name} will appear after connecting a live database collector.`}
+              />
             )}
 
             {activeTab === 'users' && (
-              <div className="space-y-3">
-                <h3 className="font-bold text-sm text-theme-text">
-                  Associated Internal Database Accounts
-                </h3>
-                <div className="p-4 bg-theme-base border border-theme-border rounded-xl text-theme-muted space-y-2">
-                  <p>
-                    4 database users mapped:{' '}
-                    <code className="font-mono text-theme-text">billing_app_svc</code>,{' '}
-                    <code className="font-mono text-theme-text">sentinel_monitor</code>.
-                  </p>
-                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                    All accounts authenticate via SCRAM-SHA-256. Zero plaintext credentials.
-                  </p>
-                </div>
-              </div>
+              <EmptyStateCard
+                compact
+                icon="group"
+                title="No Database Accounts Discovered"
+                description={`Inspect or manage internal users from the Full Analytics console once live inspection runs on ${selectedDb.name}.`}
+              />
             )}
 
             {activeTab === 'activity' && (
-              <div className="space-y-3">
-                <h3 className="font-bold text-sm text-theme-text">Recent Transaction Spikes</h3>
-                <div className="p-4 bg-theme-base border border-theme-border rounded-xl text-theme-muted">
-                  <p>
-                    Last query requiring &gt; 1,000ms was logged 14 minutes ago on query digest{' '}
-                    <code className="font-mono text-theme-text">0x8F9A2B3C</code>.
-                  </p>
-                </div>
-              </div>
+              <EmptyStateCard
+                compact
+                icon="history"
+                title="No Slow Queries Recorded"
+                description={`No query traces or transaction spikes have been recorded for ${selectedDb.name}.`}
+              />
             )}
 
             {activeTab === 'security' && (
-              <div className="space-y-3">
-                <h3 className="font-bold text-sm text-theme-text">
-                  Encryption &amp; Vulnerability Posture
-                </h3>
-                <div className="p-4 bg-theme-base border border-theme-border rounded-xl text-theme-muted">
-                  <p>
-                    Database is isolated inside private VPC subnet{' '}
-                    <code className="font-mono text-theme-text">10.142.18.0/24</code>. TLS 1.3 encryption is strictly enforced.
-                  </p>
-                </div>
-              </div>
+              <EmptyStateCard
+                compact
+                icon="verified_user"
+                title="Security Audit Pending"
+                description={`${selectedDb.name} (${selectedDb.engine}) awaits security inspection telemetry.`}
+              />
             )}
 
             {activeTab === 'settings' && (
-              <div className="space-y-3">
-                <h3 className="font-bold text-sm text-theme-text">
-                  Telemetry &amp; Backup Configuration
-                </h3>
-                <div className="p-4 bg-theme-base border border-theme-border rounded-xl text-theme-muted">
-                  <p>
-                    Automated WAL archiving enabled. Daily point-in-time recovery (PITR) snapshots retained for 35 days in encrypted vault.
-                  </p>
-                </div>
+              <div className="p-4 bg-theme-base border border-theme-border rounded-xl text-theme-muted space-y-1.5">
+                <p>
+                  <strong className="text-theme-text">Status:</strong>{' '}
+                  {selectedDb.statusMessage || selectedDb.lastMonitored}
+                </p>
+                <p>
+                  <strong className="text-theme-text">Environment:</strong> {selectedDb.environment} •{' '}
+                  <strong className="text-theme-text">Host:</strong> {selectedDb.serverHostname}
+                </p>
               </div>
             )}
           </div>

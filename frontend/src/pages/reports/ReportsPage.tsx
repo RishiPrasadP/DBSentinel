@@ -1,165 +1,156 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
-import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { FormSelect } from '@/components/ui';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-} from 'recharts';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import { formatTimestampLabel } from '@/utils/mappers';
+import { EmptyStateCard, ErrorStateBanner, SkeletonCardGrid } from '@/components/ui/EmptyStateCard';
 
-interface ReportTemplate {
+interface WorkspaceReport {
   id: string;
   title: string;
-  category: 'SLA' | 'Security' | 'Performance' | 'Audit';
+  category: string;
   description: string;
   format: 'PDF' | 'CSV' | 'Both';
   lastGenerated: string;
+  summary?: Record<string, any>;
 }
 
-const reportTemplates: ReportTemplate[] = [
-  {
-    id: 'rep-01',
-    title: 'Monthly High Availability & Fleet SLA Audit',
-    category: 'SLA',
-    description: 'Calculates uptime SLA (99.98%), node failover incidents, and downtime impact across all 48 servers.',
-    format: 'Both',
-    lastGenerated: 'Today, 06:00 UTC',
-  },
-  {
-    id: 'rep-02',
-    title: 'SOC2 Database Access & Security Posture Report',
-    category: 'Security',
-    description: 'Compliance verification of database user roles, failed authentication attempts, and network isolation.',
-    format: 'PDF',
-    lastGenerated: 'Yesterday',
-  },
-  {
-    id: 'rep-03',
-    title: 'P95 / P99 Latency & Query Performance Benchmark',
-    category: 'Performance',
-    description: 'Detailed analysis of slowest query digests, table sequential scan costs, and optimizer index recommendations.',
-    format: 'Both',
-    lastGenerated: '3 days ago',
-  },
-  {
-    id: 'rep-04',
-    title: 'Audit Trail & DDL Schema Alteration Log',
-    category: 'Audit',
-    description: 'Complete chronological history of CREATE, ALTER, and DROP statements executed against production tables.',
-    format: 'CSV',
-    lastGenerated: 'Nov 28, 2026',
-  },
-];
-
-const availabilityTrends = [
-  { month: 'Jun', uptime: 99.99 },
-  { month: 'Jul', uptime: 99.95 },
-  { month: 'Aug', uptime: 99.98 },
-  { month: 'Sep', uptime: 99.97 },
-  { month: 'Oct', uptime: 99.99 },
-  { month: 'Nov', uptime: 99.98 },
-];
-
 export const ReportsPage: React.FC = () => {
-  const { colors } = useTheme();
   const { addToast } = useToast();
+  const [reports, setReports] = useState<WorkspaceReport[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [dateRange, setDateRange] = useState<string>('Last 30 Days');
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
 
-  const filteredReports = reportTemplates.filter((r) => {
-    if (selectedCategory !== 'All' && r.category !== selectedCategory) return false;
+  const loadReports = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.get<any[]>('/reports');
+      const raw = Array.isArray(res?.data) ? res.data : [];
+      setReports(
+        raw.map((r, idx) => ({
+          id: r.id || r._id || `rep-${idx}`,
+          title: r.title || r.name || `${r.category || 'Workspace'} Report`,
+          category: r.category || 'Audit',
+          description: r.description || r.summary_text || 'Generated workspace audit report.',
+          format: (r.format || 'CSV') as WorkspaceReport['format'],
+          lastGenerated: formatTimestampLabel(r.created_at || r.generated_at),
+          summary: r.summary,
+        }))
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : 'Failed to load reports.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadReports();
+  }, [loadReports]);
+
+  const handleGenerateReport = async () => {
+    setGenerating(true);
+    try {
+      const category = selectedCategory === 'All' ? 'SLA' : selectedCategory;
+      await apiClient.post('/reports/generate', {
+        title: `${category} Workspace Snapshot (${dateRange})`,
+        category,
+        date_range: dateRange,
+      });
+      addToast('Report Generated', 'Compiled workspace report from your registered infrastructure.', 'success');
+      await loadReports();
+    } catch (err) {
+      addToast('Generation Failed', err instanceof ApiError ? err.detail : 'Unable to generate report.', 'error');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const filteredReports = reports.filter((r) => {
+    if (selectedCategory !== 'All' && r.category.toLowerCase() !== selectedCategory.toLowerCase()) {
+      return false;
+    }
     return true;
   });
 
-  const handleExport = (rep: ReportTemplate, type: 'PDF' | 'CSV') => {
-    setGeneratingId(rep.id + type);
-    setTimeout(() => {
-      setGeneratingId(null);
-      if (type === 'CSV') {
-        const csvContent = `Report,Category,GeneratedDate,Scope\n"${rep.title}","${rep.category}","${new Date().toISOString()}","Production Clusters"`;
-        const blob = new Blob([csvContent], { type: 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${rep.title.toLowerCase().replace(/\s+/g, '_')}.csv`;
-        a.click();
-        addToast('CSV Export Ready', `Downloaded audit file: ${rep.title}.csv`, 'success');
-      } else {
-        addToast('PDF Report Generated', `Compiled executive compliance dossier: ${rep.title}.pdf`, 'success');
-      }
-    }, 800);
+  const handleExportCsv = (rep: WorkspaceReport) => {
+    const csvContent = `Report,Category,GeneratedDate,Scope\n"${rep.title}","${rep.category}","${rep.lastGenerated}","User Workspace"`;
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${rep.title.toLowerCase().replace(/\s+/g, '_')}.csv`;
+    a.click();
+    addToast('CSV Export Ready', `Downloaded file: ${rep.title}.csv`, 'success');
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Executive &amp; Compliance Reports"
-        subtitle="Automated audit generation for SLA uptime, security compliance, performance regressions, and database activity"
+        subtitle="Workspace audit generation for registered servers, databases, security posture, and incident activity"
         badge={
           <span className="px-2.5 py-0.5 rounded-full bg-surface-container text-secondary font-label-xs text-xs font-semibold">
-            Automated Daily &amp; Monthly Dispatch
+            {reports.length} {reports.length === 1 ? 'Report' : 'Reports'}
           </span>
         }
         actions={
-          <div className="w-48">
-            <FormSelect
-              compact
-              ariaLabel="Date Range Filter"
-              value={dateRange}
-              onChange={setDateRange}
-              options={[
-                { value: 'Last 7 Days', label: 'Last 7 Days' },
-                { value: 'Last 30 Days', label: 'Last 30 Days' },
-                { value: 'Current Quarter', label: 'Current Quarter (Q4 2026)' },
-                { value: 'Year to Date', label: 'Year to Date (2026)' },
-              ]}
-            />
+          <div className="flex items-center gap-2">
+            <div className="w-48">
+              <FormSelect
+                compact
+                ariaLabel="Date Range Filter"
+                value={dateRange}
+                onChange={setDateRange}
+                options={[
+                  { value: 'Last 7 Days', label: 'Last 7 Days' },
+                  { value: 'Last 30 Days', label: 'Last 30 Days' },
+                  { value: 'Current Quarter', label: 'Current Quarter' },
+                  { value: 'Year to Date', label: 'Year to Date' },
+                ]}
+              />
+            </div>
+            <button
+              type="button"
+              disabled={generating}
+              onClick={handleGenerateReport}
+              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <span className={`material-symbols-outlined text-[16px] ${generating ? 'animate-spin' : ''}`}>
+                {generating ? 'refresh' : 'add_chart'}
+              </span>
+              <span>{generating ? 'Generating...' : 'Generate Report'}</span>
+            </button>
           </div>
         }
       />
 
-      {/* Fleet Availability Chart Card */}
+      {error && <ErrorStateBanner message={error} onRetry={() => void loadReports()} />}
+
+      {/* Availability Summary Card */}
       <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/40 shadow-xs flex flex-col justify-between">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div>
             <h2 className="font-headline-md text-sm font-bold text-on-surface">
-              Historical Fleet Availability (SLA Compliance)
+              Workspace Availability &amp; Compliance Overview
             </h2>
             <p className="font-body-sm text-xs text-on-surface-variant">
-              Monthly uptime percentage across all production database server nodes
+              Calculated from real telemetry and incident logs across your registered servers and databases
             </p>
-          </div>
-          <div className="flex items-center gap-3 font-label-xs text-xs">
-            <span className="text-secondary font-bold">Target SLA: 99.95%</span>
-            <span className="text-healthy font-semibold">Current SLA: 99.98%</span>
           </div>
         </div>
 
-        <div className="h-48 mt-2">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={availabilityTrends}>
-              <XAxis dataKey="month" stroke={colors.textMuted} fontSize={11} />
-              <YAxis stroke={colors.textMuted} fontSize={11} domain={[99.8, 100]} unit="%" />
-              <Tooltip
-                formatter={(val) => [`${val}%`, 'Uptime']}
-                contentStyle={{
-                  backgroundColor: colors.tooltipBg,
-                  borderColor: colors.tooltipBorder,
-                  borderRadius: '8px',
-                  color: colors.textPrimary,
-                  fontSize: '12px',
-                }}
-              />
-              <Bar dataKey="uptime" fill="#2563EB" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <EmptyStateCard
+          compact
+          icon="analytics"
+          title="No Historical SLA Series Yet"
+          description="SLA availability trends will plot here once connected nodes collect historical uptime samples."
+        />
       </div>
 
       {/* Category Filter Pills */}
@@ -179,64 +170,64 @@ export const ReportsPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Report Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {filteredReports.map((rep) => (
-          <div
-            key={rep.id}
-            className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/40 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-xs text-[10px] font-bold uppercase tracking-wider">
-                  {rep.category} Report
-                </span>
-                <span className="font-label-xs text-[11px] text-outline">
-                  Last generated: {rep.lastGenerated}
-                </span>
+      {loading ? (
+        <SkeletonCardGrid count={2} />
+      ) : filteredReports.length === 0 ? (
+        <EmptyStateCard
+          icon="description"
+          title="No Reports Generated Yet"
+          description="Generate an audit or compliance report to capture a snapshot of your current workspace infrastructure."
+          primaryAction={{
+            label: 'Generate Report',
+            icon: 'add_chart',
+            onClick: handleGenerateReport,
+          }}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {filteredReports.map((rep) => (
+            <div
+              key={rep.id}
+              className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/40 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="px-2 py-0.5 rounded bg-surface-container text-secondary font-label-xs text-[10px] font-bold uppercase tracking-wider">
+                    {rep.category} Report
+                  </span>
+                  <span className="font-label-xs text-[11px] text-outline">
+                    Generated: {rep.lastGenerated}
+                  </span>
+                </div>
+
+                <h3 className="font-headline-md text-sm font-bold text-on-surface">
+                  {rep.title}
+                </h3>
+                <p className="font-body-sm text-xs text-on-surface-variant mt-1 leading-relaxed">
+                  {rep.description}
+                </p>
               </div>
 
-              <h3 className="font-headline-md text-sm font-bold text-on-surface">
-                {rep.title}
-              </h3>
-              <p className="font-body-sm text-xs text-on-surface-variant mt-1 leading-relaxed">
-                {rep.description}
-              </p>
-            </div>
+              <div className="mt-5 pt-3 border-t border-outline-variant/20 flex items-center justify-between">
+                <span className="font-label-xs text-[11px] text-outline">
+                  Coverage: {dateRange}
+                </span>
 
-            <div className="mt-5 pt-3 border-t border-outline-variant/20 flex items-center justify-between">
-              <span className="font-label-xs text-[11px] text-outline">
-                Coverage: {dateRange}
-              </span>
-
-              <div className="flex items-center gap-2">
-                {(rep.format === 'PDF' || rep.format === 'Both') && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={generatingId === rep.id + 'PDF'}
-                    onClick={() => handleExport(rep, 'PDF')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline-variant/50 hover:bg-surface-container-low text-xs font-semibold text-on-surface transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-error">picture_as_pdf</span>
-                    <span>{generatingId === rep.id + 'PDF' ? 'Building...' : 'PDF'}</span>
-                  </button>
-                )}
-                {(rep.format === 'CSV' || rep.format === 'Both') && (
-                  <button
-                    type="button"
-                    disabled={generatingId === rep.id + 'CSV'}
-                    onClick={() => handleExport(rep, 'CSV')}
+                    onClick={() => handleExportCsv(rep)}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-secondary transition-colors"
                   >
                     <span className="material-symbols-outlined text-[16px]">download</span>
-                    <span>{generatingId === rep.id + 'CSV' ? 'Exporting...' : 'CSV'}</span>
+                    <span>CSV</span>
                   </button>
-                )}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

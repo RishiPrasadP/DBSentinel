@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useToast } from '@/context/ToastContext';
 import { apiClient, ApiError } from '@/services/api/apiClient';
-import { mockServers } from '@/services/mock/mockData';
+import { mapServerResponse, mapDatabaseResponse } from '@/utils/mappers';
+import { ServerNode } from '@/types';
 import {
   ModalLayout,
   ModalHeader,
@@ -223,16 +224,29 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
   const [engine, setEngine] = useState<DatabaseEngine>('PostgreSQL');
   const [version, setVersion] = useState('16.2 Enterprise');
   const [environment, setEnvironment] = useState('Production');
-  const [serverId, setServerId] = useState<string>('srv-01');
+  const [serverId, setServerId] = useState<string>('');
   const [description, setDescription] = useState('');
-  const [tags, setTags] = useState<string[]>(['finance', 'pci-dss']);
+  const [tags, setTags] = useState<string[]>([]);
+  const [availableServers, setAvailableServers] = useState<ServerNode[]>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    apiClient
+      .get<any[]>('/servers')
+      .then((res) => {
+        setAvailableServers((res.data || []).map(mapServerResponse));
+      })
+      .catch(() => {
+        setAvailableServers([]);
+      });
+  }, [isOpen]);
 
   // --- Step 2: Connection ---
-  const [host, setHost] = useState('prod-aurora-primary-01.internal');
+  const [host, setHost] = useState('');
   const [port, setPort] = useState<string>('5432');
-  const [databaseName, setDatabaseName] = useState('customer_billing_db');
-  const [username, setUsername] = useState('sentinel_mon');
-  const [password, setPassword] = useState('SentinelSafe#2026!');
+  const [databaseName, setDatabaseName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [sslMode, setSslMode] = useState('require');
   const [connectionTimeout, setConnectionTimeout] = useState<string>('5');
   const [trustServerCert, setTrustServerCert] = useState(true);
@@ -268,7 +282,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
   );
   const [activateImmediately, setActivateImmediately] = useState(true);
 
-  const selectedServer = mockServers.find((s) => s.id === serverId);
+  const selectedServer = availableServers.find((s) => s.id === serverId);
   const effectivePermissions =
     auditedPermissions || ENGINE_CONFIGS[engine].requiredPermissions;
 
@@ -410,6 +424,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         ok ? 'success' : 'warning'
       );
     } catch (err) {
+<<<<<<< Updated upstream
       if (err instanceof ApiError && !err.isNetworkError) {
         setTesting(false);
         setTestCompleted(true);
@@ -482,6 +497,28 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
           'success'
         );
       }, 650);
+=======
+      const detail =
+        err instanceof ApiError
+          ? err.detail
+          : 'Unable to reach backend API to execute connection probe.';
+      const stepTitle =
+        err instanceof ApiError && !err.isNetworkError
+          ? `HTTP Error ${err.status}`
+          : 'Backend Connectivity';
+      setTesting(false);
+      setTestCompleted(true);
+      setTestSuccess(false);
+      setTestSummary(detail);
+      setTestResults([
+        {
+          step: stepTitle,
+          status: 'failed',
+          message: detail,
+        },
+      ]);
+      addToast('Connection Test Error', detail, 'error');
+>>>>>>> Stashed changes
     }
   };
 
@@ -489,34 +526,6 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     setSubmitting(true);
     const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
     const effectiveName = displayName.trim() || databaseName.trim();
-
-    const newDbPayload = {
-      id: `db-${Date.now().toString().slice(-4)}`,
-      name: effectiveName,
-      display_name: effectiveName,
-      engine,
-      version,
-      environment,
-      description: description.trim(),
-      tags,
-      host: host.trim(),
-      port: parsedPort,
-      database_name: databaseName.trim(),
-      username: username.trim(),
-      server_id: serverId || undefined,
-      serverId: serverId || undefined,
-      serverHostname: selectedServer?.hostname || host.trim(),
-      ssl_mode: sslMode,
-      monitoring_config: monitorConfig,
-      collection_interval_seconds: collectionInterval,
-      health: activateImmediately && testSuccess ? 'healthy' : 'warning',
-      sizeGb: 142.8,
-      activeConnections: activateImmediately ? 18 : 0,
-      maxConnections: 500,
-      bufferHitRatio: 99.4,
-      replicationLagMs: 2.4,
-      lastMonitored: activateImmediately ? 'Active Now' : 'Pending Verification',
-    };
 
     try {
       const createdRes = await apiClient.post<any>('/databases', {
@@ -538,9 +547,6 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         monitoring_config: monitorConfig,
         collection_interval_seconds: collectionInterval,
       });
-      if (createdRes.data?.id) {
-        newDbPayload.id = createdRes.data.id;
-      }
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
@@ -549,18 +555,26 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
       }
       // Preserves smooth UX even when running standalone without live backend API
     }
+=======
+>>>>>>> Stashed changes
 
-    setSubmitting(false);
-    addToast(
-      'Database Registered',
-      activateImmediately
-        ? `Telemetry collector activated for ${effectiveName}.`
-        : `${effectiveName} saved in paused state.`,
-      'success'
-    );
-    onSuccess(newDbPayload);
-    setStep(1);
-    onClose();
+      const mapped = mapDatabaseResponse(createdRes.data);
+      setSubmitting(false);
+      addToast(
+        'Database Registered',
+        activateImmediately && testSuccess
+          ? `Registered ${effectiveName}. Telemetry collection will begin once active.`
+          : `Database ${effectiveName} registered (Monitoring pending).`,
+        'success'
+      );
+      onSuccess(mapped);
+      setStep(1);
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      const detail = err instanceof ApiError ? err.detail : 'Failed to register database.';
+      addToast('Registration Failed', detail, 'error');
+    }
   };
 
   const getPrivilegeScript = () => {
@@ -685,7 +699,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
                     label: 'Standalone Cloud / Managed DB',
                     description: 'No host server agent attached (DB metrics only)',
                   },
-                  ...mockServers.map((s) => ({
+                  ...availableServers.map((s) => ({
                     value: s.id,
                     label: `${s.hostname} (${s.ipAddress})`,
                     description: `${s.region} • ${s.os}`,
@@ -728,7 +742,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
                   setHost(e.target.value);
                   if (errors.host) setErrors((p) => ({ ...p, host: '' }));
                 }}
-                placeholder="prod-aurora-primary-01.internal"
+                placeholder="e.g. db-primary.internal or 10.0.1.24"
                 error={errors.host}
               />
 

@@ -10,7 +10,7 @@ export const VerifyEmailPage: React.FC = () => {
   const { addToast } = useToast();
 
   const token = searchParams.get('token');
-  const emailParam = searchParams.get('email') || user?.email || 'operator@sentinel.internal';
+  const emailParam = searchParams.get('email') || user?.email || '';
 
   const [status, setStatus] = useState<'verifying' | 'verified' | 'pending' | 'failed'>(
     token ? 'verifying' : user?.isVerified ? 'verified' : 'pending'

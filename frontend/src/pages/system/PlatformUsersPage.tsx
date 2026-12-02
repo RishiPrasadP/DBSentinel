@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
 import {
   ModalLayout,
   ModalHeader,
@@ -19,75 +21,58 @@ interface PlatformUser {
   lastLogin: string;
 }
 
-const mockPlatformUsers: PlatformUser[] = [
-  {
-    id: 'pusr-1',
-    name: 'Dr. Sarah Jenkins',
-    email: 's.jenkins@sentinel.internal',
-    role: 'Super Admin',
-    status: 'active',
-    mfa: true,
-    lastLogin: 'Just now',
-  },
-  {
-    id: 'pusr-2',
-    name: 'Alex Rivera',
-    email: 'a.rivera@sentinel.internal',
-    role: 'Database Admin',
-    status: 'active',
-    mfa: true,
-    lastLogin: '45 mins ago',
-  },
-  {
-    id: 'pusr-3',
-    name: 'David Kim',
-    email: 'd.kim@sentinel.internal',
-    role: 'Security Analyst',
-    status: 'active',
-    mfa: true,
-    lastLogin: '2 hours ago',
-  },
-  {
-    id: 'pusr-4',
-    name: 'Elena Rostova',
-    email: 'e.rostova@sentinel.internal',
-    role: 'Monitoring Analyst',
-    status: 'active',
-    mfa: false,
-    lastLogin: 'Yesterday',
-  },
-];
-
 export const PlatformUsersPage: React.FC = () => {
-  const [users, setUsers] = useState<PlatformUser[]>(mockPlatformUsers);
+  const { user } = useAuth();
+  const { addToast } = useToast();
+  const [users, setUsers] = useState<PlatformUser[]>([]);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('Database Admin');
 
+  useEffect(() => {
+    if (user) {
+      setUsers([
+        {
+          id: user.id,
+          name: user.fullName || user.email,
+          email: user.email,
+          role: user.role || 'Workspace Owner',
+          status: 'active',
+          mfa: false,
+          lastLogin: 'Current Session',
+        },
+      ]);
+    } else {
+      setUsers([]);
+    }
+  }, [user]);
+
   const handleInvite = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!inviteEmail.trim()) return;
     const newUser: PlatformUser = {
       id: `pusr-${Date.now().toString().slice(-4)}`,
       name: inviteEmail.split('@')[0],
-      email: inviteEmail,
+      email: inviteEmail.trim(),
       role: inviteRole,
       status: 'active',
       mfa: false,
       lastLogin: 'Invited (Pending)',
     };
-    setUsers([...users, newUser]);
+    setUsers((prev) => [...prev, newUser]);
     setShowInviteModal(false);
     setInviteEmail('');
+    addToast('Invitation Queued', `Recorded workspace invite for ${newUser.email}.`, 'info');
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Platform Console Administrators"
-        subtitle="Manage human team members with authorized access to DBSentinel Console (Strict invitation-only model)"
+        subtitle="Manage team members with authorized access to your DBSentinel workspace"
         badge={
           <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
-            {users.length} Console Admins
+            {users.length} Console {users.length === 1 ? 'User' : 'Users'}
           </span>
         }
         actions={
@@ -121,7 +106,7 @@ export const PlatformUsersPage: React.FC = () => {
                   <td className="py-3 px-4 font-bold text-on-surface">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-full bg-secondary-container text-white flex items-center justify-center font-bold text-[10px]">
-                        {u.name.charAt(0)}
+                        {(u.name || 'U').charAt(0).toUpperCase()}
                       </div>
                       <span>{u.name}</span>
                     </div>
@@ -134,8 +119,8 @@ export const PlatformUsersPage: React.FC = () => {
                         <span className="material-symbols-outlined text-[14px]">check_circle</span> Enforced
                       </span>
                     ) : (
-                      <span className="text-warning font-semibold flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[14px]">warning</span> Optional
+                      <span className="text-theme-muted font-semibold flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[14px]">shield</span> Standard Auth
                       </span>
                     )}
                   </td>
@@ -158,7 +143,7 @@ export const PlatformUsersPage: React.FC = () => {
       >
         <ModalHeader
           title="Invite Platform User"
-          subtitle="An encrypted one-time invitation link will be sent to the provided address"
+          subtitle="Send an invitation to collaborate in this workspace"
           icon="person_add"
           onClose={() => setShowInviteModal(false)}
         />
@@ -168,7 +153,7 @@ export const PlatformUsersPage: React.FC = () => {
               label="Corporate Email"
               required
               type="email"
-              placeholder="e.g. colleague@sentinel.internal"
+              placeholder="e.g. colleague@company.com"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
             />

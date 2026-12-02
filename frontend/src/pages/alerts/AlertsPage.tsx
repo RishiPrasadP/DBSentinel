@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { mockAlerts } from '@/services/mock/mockData';
 import { AlertItem } from '@/types';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import { formatTimestampLabel } from '@/utils/mappers';
+import { EmptyStateCard, ErrorStateBanner, SkeletonCardGrid } from '@/components/ui/EmptyStateCard';
 import {
   ModalLayout,
   ModalHeader,
@@ -12,12 +15,54 @@ import {
 
 export const AlertsPage: React.FC = () => {
   const { addToast } = useToast();
-  const [alerts, setAlerts] = useState<AlertItem[]>(mockAlerts);
+  const { user } = useAuth();
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [severityFilter, setSeverityFilter] = useState<'all' | 'critical' | 'high' | 'medium' | 'low'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'acknowledged' | 'resolved'>('all');
-  const [selectedAlert, setSelectedAlert] = useState<AlertItem | null>(mockAlerts[0]);
+  const [selectedAlert, setSelectedAlert] = useState<AlertItem | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showConfigModal, setShowConfigModal] = useState(false);
+
+  const loadAlerts = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.get<any[]>('/alerts');
+      const raw = Array.isArray(res?.data) ? res.data : [];
+      const mapped: AlertItem[] = raw.map((a) => ({
+        id: a.id || a._id,
+        title: a.title || 'Alert Incident',
+        description: a.description || a.message || '',
+        severity: (['critical', 'high', 'medium', 'low'].includes((a.severity || '').toLowerCase())
+          ? a.severity.toLowerCase()
+          : 'medium') as AlertItem['severity'],
+        status: (['active', 'acknowledged', 'resolved'].includes((a.status || '').toLowerCase())
+          ? a.status.toLowerCase()
+          : 'active') as AlertItem['status'],
+        server: a.server_hostname || a.target_name || a.server || 'Workspace',
+        database: a.database_name || a.database,
+        engine: a.engine || 'Unknown',
+        eventType: a.category || a.event_type || 'Monitoring Alert',
+        timestamp: formatTimestampLabel(a.created_at || a.timestamp),
+        assignedTo: a.assigned_to || user?.fullName || 'Workspace Owner',
+        recommendedAction: a.recommended_action,
+      }));
+      setAlerts(mapped);
+      setSelectedAlert((prev) =>
+        prev && mapped.some((m) => m.id === prev.id) ? prev : mapped[0] || null
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : 'Failed to load alerts.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.fullName]);
+
+  useEffect(() => {
+    void loadAlerts();
+  }, [loadAlerts]);
 
   const filtered = alerts.filter((a) => {
     if (severityFilter !== 'all' && a.severity !== severityFilter) return false;
@@ -34,14 +79,19 @@ export const AlertsPage: React.FC = () => {
     return true;
   });
 
-  const handleUpdateStatus = (id: string, newStatus: 'acknowledged' | 'resolved') => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
-    );
-    if (selectedAlert?.id === id) {
-      setSelectedAlert({ ...selectedAlert, status: newStatus });
+  const handleUpdateStatus = async (id: string, newStatus: 'acknowledged' | 'resolved') => {
+    try {
+      await apiClient.patch(`/alerts/${id}/status`, { status: newStatus });
+      setAlerts((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
+      );
+      if (selectedAlert?.id === id) {
+        setSelectedAlert({ ...selectedAlert, status: newStatus });
+      }
+      addToast('Incident Status Updated', `Alert marked as ${newStatus}.`, 'success');
+    } catch (err) {
+      addToast('Update Failed', err instanceof ApiError ? err.detail : 'Failed to update alert status.', 'error');
     }
-    addToast('Incident Status Updated', `Alert ${id} marked as ${newStatus}.`, 'success');
   };
 
   const criticalCount = alerts.filter((a) => a.severity === 'critical' && a.status !== 'resolved').length;
@@ -62,7 +112,7 @@ export const AlertsPage: React.FC = () => {
             <span className="text-outline text-xs">•</span>
             <span className="text-outline text-xs flex items-center gap-1">
               <span className="material-symbols-outlined text-[14px]">sync</span>
-              Stream Active (2s interval)
+              Workspace Alerts ({alerts.length})
             </span>
           </div>
           <h1 className="font-headline-xl text-2xl lg:text-3xl text-primary font-bold tracking-tight">
@@ -93,31 +143,17 @@ export const AlertsPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => {
-              const newAlert: AlertItem = {
-                id: `alt-${Date.now().toString().slice(-3)}`,
-                title: 'Manual DBA Escalation: Check Deadlock Spike',
-                description: 'Administrator opened incident for lock wait analysis on customer_billing_db.',
-                severity: 'high',
-                status: 'active',
-                server: 'prod-aurora-primary-01',
-                database: 'customer_billing_db',
-                engine: 'PostgreSQL',
-                eventType: 'Manual Ticket',
-                timestamp: 'Just now',
-                assignedTo: 'Dr. Sarah Jenkins',
-                recommendedAction: 'Inspect pg_stat_activity for blocked queries.',
-              };
-              setAlerts([newAlert, ...alerts]);
-              setSelectedAlert(newAlert);
-            }}
+            onClick={() => void loadAlerts()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-on-secondary font-title-sm text-xs hover:bg-secondary-container transition-all shadow-xs font-semibold"
           >
-            <span className="material-symbols-outlined text-[16px]">add</span>
-            <span>Create Incident Ticket</span>
+            <span className="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Refresh Alerts</span>
           </button>
         </div>
       </div>
+
+      {error && <ErrorStateBanner message={error} onRetry={() => void loadAlerts()} />}
+      {loading && <SkeletonCardGrid count={4} />}
 
       {/* KPI Severity Bento Cards (4 Cards Grid) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -136,9 +172,8 @@ export const AlertsPage: React.FC = () => {
               <span className="font-metric-display text-2xl text-on-surface font-bold">{criticalCount}</span>
               <span className="font-title-sm text-xs text-error font-semibold">Active Incidents</span>
             </div>
-            <p className="font-label-xs text-[11px] text-on-surface-variant flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-error animate-ping"></span>
-              Requires immediate triage • PagerDuty active
+            <p className="font-label-xs text-[11px] text-on-surface-variant">
+              {criticalCount > 0 ? 'Requires immediate triage' : 'No critical incidents'}
             </p>
           </div>
         </div>
@@ -201,7 +236,7 @@ export const AlertsPage: React.FC = () => {
               <span className="font-title-sm text-xs text-healthy font-semibold">Cleared</span>
             </div>
             <p className="font-label-xs text-[11px] text-on-surface-variant">
-              Average time to resolution: 4.8 mins
+              {resolvedCount > 0 ? `${resolvedCount} resolved incidents` : 'No resolved alerts yet'}
             </p>
           </div>
         </div>
@@ -273,7 +308,23 @@ export const AlertsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/20">
-                {filtered.map((alert) => {
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-6">
+                      <EmptyStateCard
+                        compact
+                        icon="notifications_none"
+                        title={alerts.length === 0 ? 'No Alerts Available' : 'No Matching Alerts'}
+                        description={
+                          alerts.length === 0
+                            ? 'No incidents have been triggered across your registered databases and servers.'
+                            : 'Try relaxing your severity, status, or search filter.'
+                        }
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((alert) => {
                   const isSelected = selectedAlert?.id === alert.id;
                   return (
                     <tr
@@ -326,7 +377,8 @@ export const AlertsPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -384,9 +436,9 @@ export const AlertsPage: React.FC = () => {
                   <span className="text-secondary font-semibold">{selectedAlert.eventType}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-outline">Specialist On-Call:</span>
+                  <span className="text-outline">Assigned Owner:</span>
                   <span className="font-semibold text-on-surface">
-                    {selectedAlert.assignedTo || 'Dr. Sarah Jenkins (Super Admin)'}
+                    {selectedAlert.assignedTo || user?.fullName || 'Workspace Owner'}
                   </span>
                 </div>
               </div>

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { mockServers, mockDatabases } from '@/services/mock/mockData';
-import { ServerNode } from '@/types';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import { mapServerResponse, mapDatabaseResponse } from '@/utils/mappers';
+import { ServerNode, DatabaseInstance } from '@/types';
 import { useToast } from '@/context/ToastContext';
 import { AddServerWizard } from '@/components/wizards/AddServerWizard';
 import {
@@ -14,11 +15,19 @@ import {
   FormSelect,
   StatusIndicator,
 } from '@/components/ui';
+import {
+  EmptyStateCard,
+  ErrorStateBanner,
+  SkeletonCardGrid,
+} from '@/components/ui/EmptyStateCard';
 
 export const ServersPage: React.FC = () => {
   const { addToast } = useToast();
-  const [servers, setServers] = useState<ServerNode[]>(mockServers);
-  const [selectedServerId, setSelectedServerId] = useState<string>(mockServers[0]?.id || '');
+  const [servers, setServers] = useState<ServerNode[]>([]);
+  const [databases, setDatabases] = useState<DatabaseInstance[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedServerId, setSelectedServerId] = useState<string>('');
   const [envFilter, setEnvFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
 
@@ -39,6 +48,32 @@ export const ServersPage: React.FC = () => {
   const [revealToken, setRevealToken] = useState(false);
   const [probingCollector, setProbingCollector] = useState(false);
 
+  const loadServers = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
+    setError(null);
+    try {
+      const [srvRes, dbRes] = await Promise.all([
+        apiClient.get<any[]>('/servers'),
+        apiClient.get<any[]>('/databases').catch(() => ({ data: [] })),
+      ]);
+      const mappedSrvs = (Array.isArray(srvRes?.data) ? srvRes.data : []).map(mapServerResponse);
+      const mappedDbs = (Array.isArray(dbRes?.data) ? dbRes.data : []).map(mapDatabaseResponse);
+      setServers(mappedSrvs);
+      setDatabases(mappedDbs);
+      setSelectedServerId((prev) =>
+        prev && mappedSrvs.some((s) => s.id === prev) ? prev : mappedSrvs[0]?.id || ''
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : 'Failed to load servers.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadServers(true);
+  }, [loadServers]);
+
   const filteredServers = servers.filter((s) => {
     if (envFilter !== 'all' && !s.environment.toLowerCase().includes(envFilter.toLowerCase())) {
       return false;
@@ -54,12 +89,11 @@ export const ServersPage: React.FC = () => {
 
   const isServerMonitored =
     selectedServer &&
-    selectedServer.agentStatus !== 'pending' &&
-    selectedServer.agentStatus !== 'disconnected' &&
-    selectedServer.health !== 'offline';
+    selectedServer.agentStatus === 'connected' &&
+    selectedServer.cpuUsagePercent !== null;
 
   const associatedDatabases = selectedServer
-    ? mockDatabases.filter(
+    ? databases.filter(
         (db) =>
           db.serverId === selectedServer.id || db.serverHostname === selectedServer.hostname
       )
@@ -75,67 +109,73 @@ export const ServersPage: React.FC = () => {
     setShowEditModal(true);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedServer) return;
     const errs: Record<string, string> = {};
     if (!editHostname.trim()) errs.hostname = 'Hostname is required.';
     if (!editIp.trim()) errs.ip = 'IP address is required.';
     setEditErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    setServers((prev) =>
-      prev.map((s) =>
-        s.id === selectedServer.id
-          ? {
-              ...s,
-              hostname: editHostname.trim(),
-              ipAddress: editIp.trim(),
-              region: editRegion.trim() || s.region,
-              environment: editEnv,
-            }
-          : s
-      )
-    );
-    setShowEditModal(false);
-    addToast('Server Updated', `Updated host configuration for ${editHostname}.`, 'success');
+    try {
+      const updated = await apiClient.put<any>(`/servers/${selectedServer.id}`, {
+        hostname: editHostname.trim(),
+        ip_address: editIp.trim(),
+        region: editRegion.trim() || selectedServer.region,
+        environment: editEnv,
+      });
+      const mapped = mapServerResponse(updated.data);
+      setServers((prev) => prev.map((s) => (s.id === selectedServer.id ? mapped : s)));
+      setShowEditModal(false);
+      addToast('Server Updated', `Updated host configuration for ${mapped.hostname}.`, 'success');
+    } catch (err) {
+      addToast('Update Failed', err instanceof ApiError ? err.detail : 'Failed to update server.', 'error');
+    }
   };
 
-  const handleDeleteServer = () => {
+  const handleDeleteServer = async () => {
     if (!selectedServer) return;
     const removedHostname = selectedServer.hostname;
-    const remaining = servers.filter((s) => s.id !== selectedServer.id);
-    setServers(remaining);
-    setSelectedServerId(remaining[0]?.id || '');
-    setShowDeleteConfirm(false);
-    addToast('Server Removed', `${removedHostname} has been removed from fleet monitoring.`, 'info');
+    const targetId = selectedServer.id;
+    try {
+      await apiClient.delete(`/servers/${targetId}`);
+      const remaining = servers.filter((s) => s.id !== targetId);
+      setServers(remaining);
+      setSelectedServerId(remaining[0]?.id || '');
+      setShowDeleteConfirm(false);
+      addToast('Server Removed', `${removedHostname} has been removed from fleet monitoring.`, 'info');
+    } catch (err) {
+      setShowDeleteConfirm(false);
+      addToast('Delete Failed', err instanceof ApiError ? err.detail : 'Failed to delete server.', 'error');
+    }
   };
 
-  const handleVerifyCollector = () => {
+  const handleVerifyCollector = async () => {
     if (!selectedServer) return;
     setProbingCollector(true);
-    setTimeout(() => {
-      setServers((prev) =>
-        prev.map((s) =>
-          s.id === selectedServer.id
-            ? {
-                ...s,
-                agentStatus: 'connected',
-                health: 'healthy',
-                lastHeartbeat: 'Just now',
-                cpuUsagePercent: s.cpuUsagePercent || 19.4,
-                ramUsagePercent: s.ramUsagePercent || 42.1,
-                diskUsagePercent: s.diskUsagePercent || 29.0,
-              }
-            : s
-        )
-      );
+    try {
+      const res = await apiClient.get<any>(`/servers/${selectedServer.id}`);
+      const mapped = mapServerResponse(res.data);
+      setServers((prev) => prev.map((s) => (s.id === selectedServer.id ? mapped : s)));
+      if (mapped.agentStatus === 'connected') {
+        addToast(
+          'Collector Connected',
+          `Verified active heartbeat from ${mapped.hostname}.`,
+          'success'
+        );
+      } else {
+        addToast(
+          'Collector Not Connected',
+          mapped.statusMessage || 'Awaiting initial heartbeat from host collector.',
+          'warning'
+        );
+      }
+    } catch (err) {
+      addToast('Verification Failed', err instanceof ApiError ? err.detail : 'Unable to check collector status.', 'error');
+    } finally {
       setProbingCollector(false);
-      addToast(
-        'Collector Connected',
-        `Verified active heartbeat from ${selectedServer.hostname}.`,
-        'success'
-      );
-    }, 650);
+    }
   };
 
   const onlineCount = servers.filter(
@@ -210,6 +250,9 @@ export const ServersPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {error && <ErrorStateBanner message={error} onRetry={() => void loadServers(true)} />}
+      {loading && <SkeletonCardGrid count={4} />}
 
       {/* Top Summary Strip (4 KPI Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -302,10 +345,30 @@ export const ServersPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-theme-border">
-                  {filteredServers.length === 0 ? (
+                  {loading ? (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-theme-muted text-xs">
-                        No servers match the selected filters.
+                        Loading servers...
+                      </td>
+                    </tr>
+                  ) : filteredServers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-4">
+                        <EmptyStateCard
+                          compact
+                          icon="dns"
+                          title={servers.length === 0 ? 'No Servers Registered' : 'No Matching Servers'}
+                          description={
+                            servers.length === 0
+                              ? 'Add your first host server to begin collector enrollment and OS telemetry.'
+                              : 'No servers match the selected filters.'
+                          }
+                          primaryAction={
+                            servers.length === 0
+                              ? { label: 'Add Server', icon: 'add', onClick: () => setShowAddModal(true) }
+                              : undefined
+                          }
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -450,18 +513,20 @@ export const ServersPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
                   <div className="flex justify-between text-xs">
-                    <span className="text-theme-muted">CPU ({selectedServer.cpuCores} Cores)</span>
+                    <span className="text-theme-muted">CPU ({selectedServer.cpuCores || '—'} Cores)</span>
                     <span className="font-bold text-theme-text tabular-nums">
-                      {isServerMonitored ? `${selectedServer.cpuUsagePercent}%` : '—'}
+                      {isServerMonitored && selectedServer.cpuUsagePercent !== null
+                        ? `${selectedServer.cpuUsagePercent}%`
+                        : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
-                        selectedServer.cpuUsagePercent > 80 ? 'bg-rose-500' : 'bg-blue-500'
+                        (selectedServer.cpuUsagePercent ?? 0) > 80 ? 'bg-rose-500' : 'bg-blue-500'
                       }`}
                       style={{
-                        width: `${isServerMonitored ? selectedServer.cpuUsagePercent : 0}%`,
+                        width: `${isServerMonitored ? selectedServer.cpuUsagePercent ?? 0 : 0}%`,
                       }}
                     />
                   </div>
@@ -470,17 +535,19 @@ export const ServersPage: React.FC = () => {
                 <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
                   <div className="flex justify-between text-xs">
                     <span className="text-theme-muted">
-                      Memory ({selectedServer.totalMemoryGb} GB)
+                      Memory ({selectedServer.totalMemoryGb || '—'} GB)
                     </span>
                     <span className="font-bold text-amber-500 tabular-nums">
-                      {isServerMonitored ? `${selectedServer.ramUsagePercent}%` : '—'}
+                      {isServerMonitored && selectedServer.ramUsagePercent !== null
+                        ? `${selectedServer.ramUsagePercent}%`
+                        : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
                     <div
                       className="bg-amber-500 h-full rounded-full"
                       style={{
-                        width: `${isServerMonitored ? selectedServer.ramUsagePercent : 0}%`,
+                        width: `${isServerMonitored ? selectedServer.ramUsagePercent ?? 0 : 0}%`,
                       }}
                     />
                   </div>
@@ -490,14 +557,16 @@ export const ServersPage: React.FC = () => {
                   <div className="flex justify-between text-xs">
                     <span className="text-theme-muted">Storage Volume</span>
                     <span className="font-bold text-emerald-500 tabular-nums">
-                      {isServerMonitored ? `${selectedServer.diskUsagePercent}%` : '—'}
+                      {isServerMonitored && selectedServer.diskUsagePercent !== null
+                        ? `${selectedServer.diskUsagePercent}%`
+                        : '—'}
                     </span>
                   </div>
                   <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
                     <div
                       className="bg-emerald-500 h-full rounded-full"
                       style={{
-                        width: `${isServerMonitored ? selectedServer.diskUsagePercent : 0}%`,
+                        width: `${isServerMonitored ? selectedServer.diskUsagePercent ?? 0 : 0}%`,
                       }}
                     />
                   </div>
@@ -506,15 +575,10 @@ export const ServersPage: React.FC = () => {
                 <div className="p-3 bg-theme-base border border-theme-border rounded-xl flex flex-col justify-between">
                   <div className="flex justify-between text-xs">
                     <span className="text-theme-muted">Network Throughput</span>
-                    <span className="font-bold text-theme-text tabular-nums">
-                      {isServerMonitored ? '1.2 Gbps' : '—'}
-                    </span>
+                    <span className="font-bold text-theme-text tabular-nums">—</span>
                   </div>
                   <div className="w-full bg-theme-subtle h-1.5 rounded-full mt-2 overflow-hidden">
-                    <div
-                      className="bg-blue-500 h-full rounded-full"
-                      style={{ width: isServerMonitored ? '62%' : '0%' }}
-                    />
+                    <div className="bg-blue-500 h-full rounded-full" style={{ width: '0%' }} />
                   </div>
                 </div>
               </div>
@@ -526,7 +590,7 @@ export const ServersPage: React.FC = () => {
                     Associated Databases
                   </h3>
                   <span className="text-[11px] text-theme-muted">
-                    {associatedDatabases.length} active instances
+                    {associatedDatabases.length} attached {associatedDatabases.length === 1 ? 'instance' : 'instances'}
                   </span>
                 </div>
 
@@ -537,37 +601,42 @@ export const ServersPage: React.FC = () => {
                         <th className="py-2 px-3">Database Name</th>
                         <th className="py-2 px-2">Engine</th>
                         <th className="py-2 px-2 text-right">Conns</th>
-                        <th className="py-2 px-3 text-right">Health</th>
+                        <th className="py-2 px-3 text-right">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-theme-border">
-                      {(associatedDatabases.length > 0
-                        ? associatedDatabases
-                        : mockDatabases.slice(0, 3)
-                      ).map((db) => (
-                        <tr key={db.id} className="hover:bg-theme-subtle/40">
-                          <td className="py-2.5 px-3 font-semibold max-w-[140px] truncate">
-                            <Link
-                              to={`/databases/${db.id}`}
-                              className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-bold"
-                            >
-                              <span className="truncate">{db.name}</span>
-                              <span className="material-symbols-outlined text-[12px] flex-shrink-0">
-                                open_in_new
-                              </span>
-                            </Link>
-                          </td>
-                          <td className="py-2.5 px-2 text-theme-muted font-mono text-[10px]">
-                            {db.engine}
-                          </td>
-                          <td className="py-2.5 px-2 text-right font-mono text-[11px] text-theme-text">
-                            {db.activeConnections}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <StatusBadge status={db.health} size="sm" />
+                      {associatedDatabases.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-theme-muted text-xs">
+                            No databases attached to this host yet.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        associatedDatabases.map((db) => (
+                          <tr key={db.id} className="hover:bg-theme-subtle/40">
+                            <td className="py-2.5 px-3 font-semibold max-w-[140px] truncate">
+                              <Link
+                                to={`/databases/${db.id}`}
+                                className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-bold"
+                              >
+                                <span className="truncate">{db.name}</span>
+                                <span className="material-symbols-outlined text-[12px] flex-shrink-0">
+                                  open_in_new
+                                </span>
+                              </Link>
+                            </td>
+                            <td className="py-2.5 px-2 text-theme-muted font-mono text-[10px]">
+                              {db.engine}
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono text-[11px] text-theme-text">
+                              {db.activeConnections ?? '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <StatusBadge status={db.health} size="sm" />
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>

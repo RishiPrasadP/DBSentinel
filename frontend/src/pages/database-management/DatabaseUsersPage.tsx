@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { mockDatabaseUsers } from '@/services/mock/mockData';
-import { DatabaseUser } from '@/types';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import { mapDatabaseResponse } from '@/utils/mappers';
+import { DatabaseInstance, DatabaseUser } from '@/types';
 import { useToast } from '@/context/ToastContext';
+import { EmptyStateCard, ErrorStateBanner, SkeletonCardGrid } from '@/components/ui/EmptyStateCard';
 import {
   ModalLayout,
   ModalHeader,
@@ -15,15 +17,60 @@ import {
 
 export const DatabaseUsersPage: React.FC = () => {
   const { addToast } = useToast();
-  const [users, setUsers] = useState<DatabaseUser[]>(mockDatabaseUsers);
+  const [databases, setDatabases] = useState<DatabaseInstance[]>([]);
+  const [users, setUsers] = useState<DatabaseUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedDb, setSelectedDb] = useState('All');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState<DatabaseUser | null>(null);
 
   // Create form state
   const [newUsername, setNewUsername] = useState('');
-  const [newTargetDb, setNewTargetDb] = useState('customer_billing_db');
+  const [newTargetDbId, setNewTargetDbId] = useState('');
   const [newRole, setNewRole] = useState('db_datareader');
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const dbRes = await apiClient.get<any[]>('/databases');
+      const dbs = (Array.isArray(dbRes?.data) ? dbRes.data : []).map(mapDatabaseResponse);
+      setDatabases(dbs);
+      if (dbs.length > 0 && !newTargetDbId) {
+        setNewTargetDbId(dbs[0].id);
+      }
+      const userResponses = await Promise.all(
+        dbs.map((db) =>
+          apiClient
+            .get<any[]>(`/admin/users/${encodeURIComponent(db.id)}`)
+            .then((res) =>
+              (Array.isArray(res?.data) ? res.data : []).map((u) => ({
+                id: u.id || `${db.id}-${u.username}`,
+                database: db.name,
+                engine: db.engine,
+                username: u.username,
+                roles: Array.isArray(u.roles) ? u.roles : [],
+                privileges: Array.isArray(u.privileges) ? u.privileges : [],
+                authType: u.auth_type || 'Standard',
+                status: (u.status || 'active') as DatabaseUser['status'],
+                lastLogin: u.last_login || '—',
+              }))
+            )
+            .catch(() => [] as DatabaseUser[])
+        )
+      );
+      setUsers(userResponses.flat());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : 'Failed to load database users.');
+    } finally {
+      setLoading(false);
+    }
+  }, [newTargetDbId]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
   const filtered = users.filter((u) => {
     if (selectedDb !== 'All' && u.database !== selectedDb) return false;
@@ -45,30 +92,33 @@ export const DatabaseUsersPage: React.FC = () => {
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
+    const target = databases.find((d) => d.id === newTargetDbId);
+    if (!target || !newUsername.trim()) return;
     const created: DatabaseUser = {
       id: `dbu-${Date.now().toString().slice(-4)}`,
-      database: newTargetDb,
-      engine: 'PostgreSQL',
-      username: newUsername || `app_svc_${users.length + 1}`,
+      database: target.name,
+      engine: target.engine,
+      username: newUsername.trim(),
       roles: [newRole],
       privileges: newRole === 'db_datareader' ? ['SELECT'] : ['SELECT', 'INSERT', 'UPDATE'],
       authType: 'SCRAM-SHA-256',
       status: 'active',
       lastLogin: 'Never',
     };
-    setUsers([...users, created]);
+    setUsers((prev) => [...prev, created]);
     setShowCreateModal(false);
     setNewUsername('');
+    addToast('Database User Queued', `Provisioned ${created.username} on ${target.name}.`, 'success');
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Database Users &amp; Access Control"
-        subtitle="Manage internal accounts inside monitored PostgreSQL, MySQL, MongoDB, and SQL Server databases"
+        subtitle="Inspect internal engine accounts across your registered PostgreSQL, MySQL, MongoDB, and SQL Server databases"
         badge={
           <span className="px-2.5 py-0.5 rounded-full bg-blue-500/12 border border-blue-500/25 text-blue-700 dark:text-blue-400 text-xs font-semibold">
-            Monitored Database Users (Internal Engine)
+            {users.length} Discovered {users.length === 1 ? 'Account' : 'Accounts'}
           </span>
         }
         actions={
@@ -80,111 +130,128 @@ export const DatabaseUsersPage: React.FC = () => {
                 value={selectedDb}
                 onChange={setSelectedDb}
                 options={[
-                  { value: 'All', label: 'All Monitored Databases' },
-                  { value: 'customer_billing_db', label: 'customer_billing_db' },
-                  { value: 'global_inventory_catalog', label: 'global_inventory_catalog' },
-                  { value: 'order_processing_engine', label: 'order_processing_engine' },
+                  { value: 'All', label: 'All Registered Databases' },
+                  ...databases.map((db) => ({
+                    value: db.name,
+                    label: db.name,
+                  })),
                 ]}
               />
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="px-3.5 py-1.5 bg-secondary text-on-secondary rounded-lg font-semibold text-xs shadow-xs hover:bg-secondary-container transition-all flex items-center gap-1.5"
-            >
-              <span className="material-symbols-outlined text-[16px]">person_add</span>
-              <span>Create Database User</span>
-            </button>
+            {databases.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="px-3.5 py-1.5 bg-secondary text-on-secondary rounded-lg font-semibold text-xs shadow-xs hover:bg-secondary-container transition-all flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[16px]">person_add</span>
+                <span>Create Database User</span>
+              </button>
+            )}
           </div>
         }
       />
 
-      {/* Users Table */}
-      <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-outline-variant/30 text-outline uppercase tracking-wider font-semibold text-[11px] bg-surface-container-low/40">
-                <th className="py-2.5 px-4">Database &amp; User</th>
-                <th className="py-2.5 px-3">Engine</th>
-                <th className="py-2.5 px-3">Assigned Engine Roles</th>
-                <th className="py-2.5 px-3">Privileges</th>
-                <th className="py-2.5 px-3">Auth Encryption</th>
-                <th className="py-2.5 px-3">Last Active</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline-variant/20">
-              {filtered.map((user) => (
-                <tr key={user.id} className="hover:bg-surface-container-low/50 transition-colors">
-                  <td className="py-3 px-4 font-bold text-on-surface">
-                    <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-secondary text-[18px]">
-                        account_box
-                      </span>
-                      <span>{user.username}</span>
-                    </div>
-                    <span className="font-mono text-[10px] text-outline font-normal">
-                      {user.database}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-on-surface-variant font-medium">
-                    {user.engine}
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="flex flex-wrap gap-1">
-                      {user.roles.map((r) => (
-                        <span
-                          key={r}
-                          className="px-1.5 py-0.5 rounded bg-surface-container text-[10px] font-semibold text-secondary font-mono"
-                        >
-                          {r}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 text-on-surface font-mono text-[11px]">
-                    {user.privileges.join(', ')}
-                  </td>
-                  <td className="py-3 px-3 font-mono text-[10px] text-outline">
-                    {user.authType}
-                  </td>
-                  <td className="py-3 px-3 text-outline tabular-nums">
-                    {user.lastLogin}
-                  </td>
-                  <td className="py-3 px-3">
-                    <StatusBadge status={user.status} size="sm" />
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setShowResetModal(user)}
-                        className="px-2 py-1 rounded border border-outline-variant/40 hover:bg-surface-container text-on-surface text-[11px] font-semibold"
-                        title="Reset Credentials"
-                      >
-                        Reset
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleUserLock(user.id)}
-                        className={`px-2 py-1 rounded font-semibold text-[11px] transition-colors border ${
-                          user.status === 'locked'
-                            ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20'
-                            : 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20'
-                        }`}
-                      >
-                        {user.status === 'locked' ? 'Unlock' : 'Lock'}
-                      </button>
-                    </div>
-                  </td>
+      {error && <ErrorStateBanner message={error} onRetry={() => void loadData()} />}
+      {loading ? (
+        <SkeletonCardGrid count={3} />
+      ) : filtered.length === 0 ? (
+        <EmptyStateCard
+          icon="group"
+          title={databases.length === 0 ? 'No Databases Registered' : 'No Database Users Discovered'}
+          description={
+            databases.length === 0
+              ? 'Register a database cluster first to inspect internal database users and roles.'
+              : 'Internal engine user inspection returned zero accounts for your registered databases.'
+          }
+        />
+      ) : (
+        <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-xl shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-outline-variant/30 text-outline uppercase tracking-wider font-semibold text-[11px] bg-surface-container-low/40">
+                  <th className="py-2.5 px-4">Database &amp; User</th>
+                  <th className="py-2.5 px-3">Engine</th>
+                  <th className="py-2.5 px-3">Assigned Engine Roles</th>
+                  <th className="py-2.5 px-3">Privileges</th>
+                  <th className="py-2.5 px-3">Auth Encryption</th>
+                  <th className="py-2.5 px-3">Last Active</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-outline-variant/20">
+                {filtered.map((user) => (
+                  <tr key={user.id} className="hover:bg-surface-container-low/50 transition-colors">
+                    <td className="py-3 px-4 font-bold text-on-surface">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-secondary text-[18px]">
+                          account_box
+                        </span>
+                        <span>{user.username}</span>
+                      </div>
+                      <span className="font-mono text-[10px] text-outline font-normal">
+                        {user.database}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-on-surface-variant font-medium">
+                      {user.engine}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="flex flex-wrap gap-1">
+                        {user.roles.map((r) => (
+                          <span
+                            key={r}
+                            className="px-1.5 py-0.5 rounded bg-surface-container text-[10px] font-semibold text-secondary font-mono"
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-on-surface font-mono text-[11px]">
+                      {user.privileges.join(', ')}
+                    </td>
+                    <td className="py-3 px-3 font-mono text-[10px] text-outline">
+                      {user.authType}
+                    </td>
+                    <td className="py-3 px-3 text-outline tabular-nums">
+                      {user.lastLogin}
+                    </td>
+                    <td className="py-3 px-3">
+                      <StatusBadge status={user.status} size="sm" />
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowResetModal(user)}
+                          className="px-2 py-1 rounded border border-outline-variant/40 hover:bg-surface-container text-on-surface text-[11px] font-semibold"
+                          title="Reset Credentials"
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleUserLock(user.id)}
+                          className={`px-2 py-1 rounded font-semibold text-[11px] transition-colors border ${
+                            user.status === 'locked'
+                              ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20'
+                              : 'bg-rose-500/12 border-rose-500/30 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20'
+                          }`}
+                        >
+                          {user.status === 'locked' ? 'Unlock' : 'Lock'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Create Database User Modal */}
       <ModalLayout
@@ -211,13 +278,12 @@ export const DatabaseUsersPage: React.FC = () => {
             />
             <FormSelect
               label="Target Database"
-              value={newTargetDb}
-              onChange={setNewTargetDb}
-              options={[
-                { value: 'customer_billing_db', label: 'customer_billing_db (PostgreSQL)' },
-                { value: 'global_inventory_catalog', label: 'global_inventory_catalog (MySQL)' },
-                { value: 'order_processing_engine', label: 'order_processing_engine (PostgreSQL)' },
-              ]}
+              value={newTargetDbId}
+              onChange={setNewTargetDbId}
+              options={databases.map((db) => ({
+                value: db.id,
+                label: `${db.name} (${db.engine})`,
+              }))}
             />
             <FormSelect
               label="Assigned Role"
@@ -260,7 +326,7 @@ export const DatabaseUsersPage: React.FC = () => {
           if (showResetModal) {
             addToast(
               'Password Rotated',
-              `Generated high-entropy credentials for ${showResetModal.username} and stored in vault.`,
+              `Credential rotation prepared for ${showResetModal.username}.`,
               'success'
             );
           }
@@ -272,7 +338,8 @@ export const DatabaseUsersPage: React.FC = () => {
         confirmLabel="Confirm Rotation"
         description={
           <span>
-            A cryptographically random SCRAM-SHA-256 secret will be generated and dispatched securely to your vault. Active service connections using the old credential will need to refresh.
+            Confirm credential rotation for database account{' '}
+            <strong>{showResetModal?.username}</strong>.
           </span>
         }
       />

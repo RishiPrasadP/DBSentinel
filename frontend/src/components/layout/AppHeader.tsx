@@ -4,6 +4,7 @@ import { Environment } from '@/types';
 import { useTheme, ThemeMode } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+import { apiClient } from '@/services/api/apiClient';
 import { FormSelect } from '@/components/ui';
 
 interface AppHeaderProps {
@@ -56,19 +57,60 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    addToast('Telemetry Synchronized', 'Telemetry mesh updated across 48 nodes', 'success');
-    setTimeout(() => setIsRefreshing(false), 800);
+  const [searchResults, setSearchResults] = useState<Array<{ title: string; type: string; path: string }>>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [connectedServerCount, setConnectedServerCount] = useState(0);
+
+  const loadHeaderTelemetry = async () => {
+    try {
+      const [srvRes, dbRes, alertRes] = await Promise.all([
+        apiClient.get<any[]>('/servers').catch(() => ({ data: [] })),
+        apiClient.get<any[]>('/databases').catch(() => ({ data: [] })),
+        apiClient.get<any[]>('/alerts').catch(() => ({ data: [] })),
+      ]);
+      const servers = Array.isArray(srvRes?.data) ? srvRes.data : [];
+      const databases = Array.isArray(dbRes?.data) ? dbRes.data : [];
+      const alertItems = Array.isArray(alertRes?.data) ? alertRes.data : [];
+
+      setConnectedServerCount(
+        servers.filter((s) => (s.agent_status || '').toLowerCase() === 'connected').length
+      );
+      setAlerts(alertItems.filter((a) => (a.status || '').toLowerCase() !== 'resolved'));
+      setSearchResults([
+        ...servers.map((s) => ({
+          title: s.hostname,
+          type: `Server (${s.region || 'Unassigned'})`,
+          path: '/servers',
+        })),
+        ...databases.map((d) => ({
+          title: d.name,
+          type: `Database (${d.engine || 'Unknown'})`,
+          path: `/databases/${d.id}`,
+        })),
+        ...alertItems.map((a) => ({
+          title: a.title || 'Alert',
+          type: `Alert (${(a.severity || 'info').toUpperCase()})`,
+          path: '/alerts-center',
+        })),
+      ]);
+    } catch {
+      // Gracefully keep empty workspace
+    }
   };
 
-  const sampleSearchHits = [
-    { title: 'prod-aurora-primary-01', type: 'Server', path: '/servers' },
-    { title: 'customer_billing_db', type: 'Database (PostgreSQL)', path: '/databases' },
-    { title: 'sentinel-ebpf-prod-01', type: 'Agent Daemon', path: '/monitoring-agents' },
-    { title: 'Replication Lag Spike (P1)', type: 'Alert', path: '/alerts-center' },
-    { title: 'idx_billing_invoices_due_date', type: 'Schema Index', path: '/schema-changes' },
-  ].filter(
+  useEffect(() => {
+    void loadHeaderTelemetry();
+  }, []);
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    void loadHeaderTelemetry().finally(() => {
+      setIsRefreshing(false);
+      addToast('Telemetry Synchronized', 'Synced live state for your registered resources.', 'success');
+    });
+  };
+
+  const sampleSearchHits = searchResults.filter(
     (item) =>
       searchQuery.trim() === '' ||
       item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -159,7 +201,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   ))
                 ) : (
                   <div className="px-3 py-3 text-center text-theme-muted text-xs">
-                    No results found for "{searchQuery}"
+                    {searchQuery.trim()
+                      ? `No results found for "${searchQuery}"`
+                      : 'No registered servers, databases, or alerts yet.'}
                   </div>
                 )}
               </div>
@@ -171,10 +215,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       {/* Right section: Agent mesh + Refresh + Notifications + Theme switcher + Profile */}
       <div className="flex items-center gap-2 lg:gap-3">
         {/* Agent Connection Badge */}
-        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span className="text-[11px] text-emerald-400 font-semibold font-mono">
-            48 Nodes Synced
+        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-theme-card border border-theme-border">
+          <span
+            className={`w-2 h-2 rounded-full ${
+              connectedServerCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+            }`}
+          ></span>
+          <span className="text-[11px] text-theme-muted font-semibold font-mono">
+            {connectedServerCount > 0
+              ? `${connectedServerCount} Node${connectedServerCount === 1 ? '' : 's'} Synced`
+              : '0 Nodes Synced'}
           </span>
         </div>
 
@@ -251,44 +301,67 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             title="Notifications"
           >
             <span className="material-symbols-outlined text-[18px]">notifications</span>
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-              3
-            </span>
+            {alerts.length > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-rose-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
+                {alerts.length}
+              </span>
+            )}
           </button>
 
           {notificationsOpen && (
             <div className="absolute right-0 top-full mt-2 w-80 bg-theme-card border border-theme-border rounded-xl shadow-xl p-3 z-50 animate-slide-in text-xs">
               <div className="flex items-center justify-between pb-2 border-b border-theme-border/60">
                 <span className="font-bold text-theme-text">Recent Alerts &amp; Events</span>
-                <span
-                  onClick={() => {
-                    addToast('Notifications Cleared', 'Marked all unread alerts as read', 'success');
-                    setNotificationsOpen(false);
-                  }}
-                  className="text-[11px] text-blue-500 font-semibold cursor-pointer hover:underline"
-                >
-                  Mark all read
-                </span>
+                {alerts.length > 0 && (
+                  <span
+                    onClick={() => {
+                      addToast('Notifications Reviewed', 'Open Alerts Center to resolve incidents.', 'info');
+                      setNotificationsOpen(false);
+                      navigate('/alerts-center');
+                    }}
+                    className="text-[11px] text-blue-500 font-semibold cursor-pointer hover:underline"
+                  >
+                    Open Alerts
+                  </span>
+                )}
               </div>
               <div className="flex flex-col space-y-2 mt-2 max-h-64 overflow-y-auto">
-                <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/15 transition-colors cursor-pointer">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-rose-400 text-[11px]">Critical P1 Alert</span>
-                    <span className="text-theme-subtle text-[10px]">2m ago</span>
+                {alerts.length > 0 ? (
+                  alerts.slice(0, 5).map((alert) => {
+                    const sev = (alert.severity || 'info').toLowerCase();
+                    const isCrit = sev === 'critical' || sev === 'p1';
+                    return (
+                      <div
+                        key={alert.id}
+                        onClick={() => {
+                          setNotificationsOpen(false);
+                          navigate('/alerts-center');
+                        }}
+                        className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+                          isCrit
+                            ? 'bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/15'
+                            : 'bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`font-bold text-[11px] truncate ${isCrit ? 'text-rose-400' : 'text-amber-400'}`}>
+                            {alert.title || 'Alert'}
+                          </span>
+                          <span className="text-theme-subtle text-[10px] uppercase">{sev}</span>
+                        </div>
+                        {alert.description && (
+                          <p className="text-theme-text text-[11px] mt-0.5 leading-snug line-clamp-2">
+                            {alert.description}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-6 text-center text-theme-muted text-xs">
+                    No alerts available.
                   </div>
-                  <p className="text-theme-text text-[11px] mt-0.5 leading-snug">
-                    PostgreSQL replica lag reached 8.4s on prod-aurora-02
-                  </p>
-                </div>
-                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 hover:bg-amber-500/15 transition-colors cursor-pointer">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-amber-400 text-[11px]">Resource Saturation</span>
-                    <span className="text-theme-subtle text-[10px]">14m ago</span>
-                  </div>
-                  <p className="text-theme-text text-[11px] mt-0.5 leading-snug">
-                    RAM utilization reached 88.2% on node-mongo-shard-03
-                  </p>
-                </div>
+                )}
               </div>
               <button
                 type="button"

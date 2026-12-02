@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useToast } from '@/context/ToastContext';
 import { apiClient, ApiError } from '@/services/api/apiClient';
+import { mapServerResponse } from '@/utils/mappers';
 import {
   ModalLayout,
   ModalHeader,
@@ -60,19 +61,19 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
 
   // --- Step 1: Server Identity ---
   const [displayName, setDisplayName] = useState('');
-  const [hostname, setHostname] = useState('prod-db-node-03.internal');
-  const [ipAddress, setIpAddress] = useState('10.142.18.92');
+  const [hostname, setHostname] = useState('');
+  const [ipAddress, setIpAddress] = useState('');
   const [region, setRegion] = useState('us-east-1 (N. Virginia)');
   const [environment, setEnvironment] = useState('Production');
-  const [description, setDescription] = useState('Dedicated database cluster host');
-  const [tags, setTags] = useState<string[]>(['us-east-1', 'bare-metal']);
+  const [description, setDescription] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
 
   // --- Step 2: Operating System ---
   const [osType, setOsType] = useState<ServerOS>('Ubuntu');
   const [osVersion, setOsVersion] = useState('24.04 LTS (Noble)');
   const [architecture, setArchitecture] = useState('x86_64 (AMD64)');
-  const [cpuCores, setCpuCores] = useState('16');
-  const [ramGb, setRamGb] = useState('64');
+  const [cpuCores, setCpuCores] = useState('');
+  const [ramGb, setRamGb] = useState('');
 
   // --- Step 3: Connection / Agent Configuration ---
   const [accessMethod, setAccessMethod] = useState<'agent' | 'ssh'>('agent');
@@ -84,9 +85,9 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
 
   // SSH-only config (no private key material ever stored in plain text or displayed)
   const [sshPort, setSshPort] = useState('22');
-  const [sshUser, setSshUser] = useState('sentinel_ssh');
+  const [sshUser, setSshUser] = useState('');
   const [sshAuthType, setSshAuthType] = useState<'vault_key' | 'bastion_cert' | 'password'>('vault_key');
-  const [sshKeyAlias, setSshKeyAlias] = useState('vault://infra/ssh/prod-db-readonly');
+  const [sshKeyAlias, setSshKeyAlias] = useState('');
   const [sshPassword, setSshPassword] = useState('');
 
   // --- Step 4: Monitoring Metrics ---
@@ -174,125 +175,76 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
   const handleRunDiagnostics = () => {
     setTesting(true);
     setTestCompleted(false);
+    setCollectorConnected(false);
 
-    setTimeout(() => {
-      if (accessMethod === 'agent') {
-        setDiagSteps([
-          {
-            step: 'Host DNS & Subnet Reachability',
-            status: 'passed',
-            message: `Resolved ${hostname} (${ipAddress}) inside private mesh`,
-            latency_ms: 1.1,
-          },
-          {
-            step: `Collector Socket Check (Port ${agentPort})`,
-            status: 'passed',
-            message: `eBPF daemon reachable on port ${agentPort}`,
-            latency_ms: 1.8,
-          },
-          {
-            step: 'Agent Registration Token Handshake',
-            status: 'passed',
-            message: 'Scoped agent token verified without exposing raw credentials',
-            latency_ms: 2.3,
-          },
-          {
-            step: 'Initial Telemetry Heartbeat',
-            status: 'passed',
-            message: 'Received initial OS CPU, RAM, and NVMe I/O frame',
-            latency_ms: 0.9,
-          },
-        ]);
-      } else {
-        setDiagSteps([
-          {
-            step: 'Host DNS & Bastion Route',
-            status: 'passed',
-            message: `Resolved ${hostname} (${ipAddress})`,
-            latency_ms: 1.3,
-          },
-          {
-            step: `SSH Port Accessibility (Port ${sshPort})`,
-            status: 'passed',
-            message: `SSH-2.0 banner verified on port ${sshPort}`,
-            latency_ms: 2.4,
-          },
-          {
-            step: `SSH Authentication (${sshAuthType === 'vault_key' ? 'Vault Key Ref' : sshAuthType === 'bastion_cert' ? 'Ephemeral Cert' : 'Password'})`,
-            status: 'passed',
-            message: `Authenticated service user '${sshUser}' securely`,
-            latency_ms: 4.1,
-          },
-          {
-            step: 'OS Telemetry Probe (/proc/stat)',
-            status: 'passed',
-            message: `Read-only procfs metrics confirmed on ${osType}`,
-            latency_ms: 1.6,
-          },
-        ]);
-      }
+    const issues: DiagnosticStepItem[] = [
+      {
+        step: 'Host Metadata & Network Identity',
+        status: hostname.trim() && ipAddress.trim() ? 'passed' : 'failed',
+        message:
+          hostname.trim() && ipAddress.trim()
+            ? `Validated registration parameters for ${hostname.trim()} (${ipAddress.trim()}).`
+            : 'Hostname and IP address are required.',
+      },
+      {
+        step:
+          accessMethod === 'agent'
+            ? `Collector Enrollment Bundle (Port ${agentPort})`
+            : `SSH Access Profile (Port ${sshPort})`,
+        status: 'passed',
+        message:
+          accessMethod === 'agent'
+            ? 'Agent install token generated. Deploy the install command on the host after registration.'
+            : `SSH user '${sshUser || 'unset'}' configured with ${sshAuthType}.`,
+      },
+      {
+        step: 'Collector Heartbeat Verification',
+        status: 'warning',
+        message:
+          'Collector not connected yet. Server will register as Pending until the host daemon sends a live heartbeat.',
+      },
+    ];
 
-      setCollectorConnected(true);
-      setTesting(false);
-      setTestCompleted(true);
-      addToast(
-        'Collector Verified',
-        `Collector on ${hostname} responded and is ready to stream telemetry.`,
-        'success'
-      );
-    }, 700);
+    setDiagSteps(issues);
+    setTesting(false);
+    setTestCompleted(true);
+    addToast(
+      'Configuration Validated',
+      'Parameters validated. Install the collector on your host after registering to stream live metrics.',
+      'info'
+    );
   };
 
   const handleActivateServer = async () => {
     setSubmitting(true);
-    // Do NOT display server as monitored/healthy until its collector successfully connects!
-    const isMonitored = collectorConnected;
-
-    const newServerPayload = {
-      id: `srv-${Date.now().toString().slice(-4)}`,
-      display_name: displayName.trim() || hostname.trim(),
-      hostname: hostname.trim(),
-      ipAddress: ipAddress.trim(),
-      region,
-      environment,
-      accessMethod,
-      agentStatus: isMonitored ? 'connected' : 'pending',
-      agentVersion: accessMethod === 'agent' ? 'v2.4.1' : 'SSH-2.0',
-      lastHeartbeat: isMonitored ? '1s ago' : 'Awaiting collector',
-      cpuCores: Number(cpuCores) || 16,
-      totalMemoryGb: Number(ramGb) || 64,
-      databaseCount: 0,
-      health: isMonitored ? 'healthy' : 'offline',
-      cpuUsagePercent: isMonitored ? 18.2 : 0,
-      ramUsagePercent: isMonitored ? 39.4 : 0,
-      diskUsagePercent: isMonitored ? 28.6 : 0,
-      os: `${osType} ${osVersion}`,
-      osType,
-      osVersion,
-      description: description.trim(),
-      tags,
-    };
+    const effectiveDisplayName = displayName.trim() || hostname.trim();
 
     try {
-      const createdRes = await apiClient.post<any>('/servers', {
+<<<<<<< Updated upstream
+      await apiClient.post('/servers', {
         display_name: newServerPayload.display_name,
         hostname: newServerPayload.hostname,
         ip_address: newServerPayload.ipAddress,
         os: newServerPayload.os,
+=======
+      const createdRes = await apiClient.post<any>('/servers', {
+        display_name: effectiveDisplayName,
+        hostname: hostname.trim(),
+        ip_address: ipAddress.trim(),
+        os: `${osType} ${osVersion}`,
+>>>>>>> Stashed changes
         os_type: osType,
         os_version: osVersion,
+        region,
         environment,
         description: description.trim() || undefined,
         tags,
         access_method: accessMethod,
-        ssh_port: accessMethod === 'ssh' ? Number(sshPort) : undefined,
-        ssh_user: accessMethod === 'ssh' ? sshUser : undefined,
-        cpu_cores: Number(cpuCores) || 16,
-        ram_total_gb: Number(ramGb) || 64,
+        ssh_port: accessMethod === 'ssh' ? Number(sshPort) || 22 : undefined,
+        ssh_user: accessMethod === 'ssh' ? sshUser.trim() || undefined : undefined,
+        cpu_cores: cpuCores ? Number(cpuCores) : undefined,
+        ram_total_gb: ramGb ? Number(ramGb) : undefined,
       });
-      if (createdRes.data?.id) {
-        newServerPayload.id = createdRes.data.id;
-      }
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
@@ -301,18 +253,24 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
       }
       // Allow UI preview state seamlessly when backend is offline
     }
+=======
+>>>>>>> Stashed changes
 
-    setSubmitting(false);
-    addToast(
-      isMonitored ? 'Server Active & Monitored' : 'Server Registered (Pending Collector)',
-      isMonitored
-        ? `${hostname} is actively streaming telemetry.`
-        : `${hostname} added as Pending until its collector connects.`,
-      isMonitored ? 'success' : 'info'
-    );
-    onSuccess(newServerPayload);
-    setStep(1);
-    onClose();
+      const mapped = mapServerResponse(createdRes.data);
+      setSubmitting(false);
+      addToast(
+        'Server Registered',
+        `${hostname.trim()} registered as Pending until collector telemetry arrives.`,
+        'success'
+      );
+      onSuccess(mapped);
+      setStep(1);
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      const detail = err instanceof ApiError ? err.detail : 'Failed to register server.';
+      addToast('Server Registration Failed', detail, 'error');
+    }
   };
 
   return (
@@ -365,7 +323,7 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
                 label="Hostname or FQDN"
                 required
                 mono
-                placeholder="prod-db-node-03.internal"
+                placeholder="e.g. db-node-01.internal"
                 value={hostname}
                 onChange={(e) => {
                   setHostname(e.target.value);
@@ -380,7 +338,7 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
                 label="IP Address"
                 required
                 mono
-                placeholder="10.142.18.92"
+                placeholder="e.g. 10.0.1.10"
                 value={ipAddress}
                 onChange={(e) => {
                   setIpAddress(e.target.value);

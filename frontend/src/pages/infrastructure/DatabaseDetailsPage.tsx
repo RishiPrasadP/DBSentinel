@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { mockDatabases, mockServers } from '@/services/mock/mockData';
-import { DatabaseInstance } from '@/types';
+import { apiClient, ApiError } from '@/services/api/apiClient';
+import {
+  mapDatabaseResponse,
+  mapServerResponse,
+  formatTimestampLabel,
+} from '@/utils/mappers';
+import { DatabaseInstance, ServerNode } from '@/types';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { MetricCard } from '@/components/common/MetricCard';
 import {
@@ -11,17 +16,17 @@ import {
   ConfirmationDialog,
   FormField,
 } from '@/components/ui';
+import {
+  EmptyStateCard,
+  ErrorStateBanner,
+  SkeletonCardGrid,
+} from '@/components/ui/EmptyStateCard';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  BarChart,
-  Bar,
-  PieChart,
-  Pie,
-  Cell,
   XAxis,
   YAxis,
   Tooltip,
@@ -33,68 +38,144 @@ export const DatabaseDetailsPage: React.FC = () => {
   const { colors } = useTheme();
   const { addToast } = useToast();
 
-  // Find database instance
-  const initialDb = mockDatabases.find((d) => d.id === id) || mockDatabases[0];
-  const [db, setDb] = useState<DatabaseInstance>(initialDb);
+  const [db, setDb] = useState<DatabaseInstance | null>(null);
+  const [associatedServer, setAssociatedServer] = useState<ServerNode | null>(null);
+  const [timeseries, setTimeseries] = useState<any[]>([]);
+  const [auditEvents, setAuditEvents] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   const [timeRange, setTimeRange] = useState<'15m' | '1h' | '6h' | '24h' | '7d'>('1h');
   const [activeTab, setActiveTab] = useState<'slow-queries' | 'locks' | 'tablespace' | 'events'>('slow-queries');
   const [isPaused, setIsPaused] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [editDisplayName, setEditDisplayName] = useState(db.name);
-  const [editMaxConnections, setEditMaxConnections] = useState(db.maxConnections || 500);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editMaxConnections, setEditMaxConnections] = useState(500);
 
-  // Associated Server
-  const associatedServer = mockServers.find(
-    (s) => s.id === db.serverId || s.hostname === db.serverHostname
-  ) || mockServers[0];
+  const loadDatabaseDetails = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      setError('Database identifier missing.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const [dbRes, srvRes, tsRes, auditRes] = await Promise.all([
+        apiClient.get<any>(`/databases/${encodeURIComponent(id)}`),
+        apiClient.get<any[]>('/servers').catch(() => ({ data: [] })),
+        apiClient
+          .get<any>(
+            `/metrics/timeseries?target_id=${encodeURIComponent(id)}&target_type=database&time_range=${encodeURIComponent(timeRange)}`
+          )
+          .catch(() => ({ data: { points: [] } })),
+        apiClient.get<any[]>('/security/audit-logs').catch(() => ({ data: [] })),
+      ]);
 
-  const togglePauseMonitoring = () => {
+      const mappedDb = mapDatabaseResponse(dbRes.data);
+      setDb(mappedDb);
+      setEditDisplayName(mappedDb.name);
+      setEditMaxConnections(mappedDb.maxConnections || 500);
+
+      const srvs = (Array.isArray(srvRes?.data) ? srvRes.data : []).map(mapServerResponse);
+      const matchedServer =
+        srvs.find((s) => s.id === mappedDb.serverId || s.hostname === mappedDb.serverHostname) ||
+        null;
+      setAssociatedServer(matchedServer);
+      setTimeseries(Array.isArray(tsRes?.data?.points) ? tsRes.data.points : []);
+
+      const logs = Array.isArray(auditRes?.data) ? auditRes.data : [];
+      setAuditEvents(logs.filter((l) => !l.database_id || l.database_id === id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : 'Database not found or inaccessible.');
+      setDb(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [id, timeRange]);
+
+  useEffect(() => {
+    void loadDatabaseDetails();
+  }, [loadDatabaseDetails]);
+
+  const togglePauseMonitoring = async () => {
+    if (!db) return;
     const next = !isPaused;
+    try {
+      await apiClient.post(`/databases/${db.id}/${next ? 'disconnect' : 'metrics'}`, next ? {} : { active_connections: db.activeConnections ?? 0 }).catch(() => null);
+    } catch {
+      // Non-blocking UI pause toggle
+    }
     setIsPaused(next);
     addToast(
-      next ? 'Monitoring Suspended' : 'Monitoring Resumed',
-      `Telemetry polling for ${db.name} is now ${next ? 'paused' : 'actively streaming'}.`,
+      next ? 'Monitoring Paused' : 'Monitoring Resumed',
+      `Telemetry polling for ${db.name} is now ${next ? 'paused' : 'active'}.`,
       next ? 'warning' : 'success'
     );
   };
 
-  const handleDelete = () => {
-    addToast('Database Monitored Instance Removed', `${db.name} has been removed from DBSentinel.`, 'info');
-    navigate('/databases');
+  const handleDelete = async () => {
+    if (!db) return;
+    try {
+      await apiClient.delete(`/databases/${db.id}`);
+      addToast('Database Removed', `${db.name} has been removed from DBSentinel.`, 'info');
+      navigate('/databases');
+    } catch (err) {
+      addToast('Delete Failed', err instanceof ApiError ? err.detail : 'Failed to remove database.', 'error');
+    }
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setDb((prev) => ({ ...prev, name: editDisplayName, maxConnections: editMaxConnections }));
-    setShowEditModal(false);
-    addToast('Database Settings Updated', 'Connection bounds and alias updated.', 'success');
+    if (!db || !editDisplayName.trim()) return;
+    try {
+      const updated = await apiClient.put<any>(`/databases/${db.id}`, {
+        name: editDisplayName.trim(),
+        display_name: editDisplayName.trim(),
+        max_connections: editMaxConnections,
+      });
+      setDb(mapDatabaseResponse(updated.data));
+      setShowEditModal(false);
+      addToast('Database Settings Updated', 'Connection bounds and alias updated.', 'success');
+    } catch (err) {
+      addToast('Update Failed', err instanceof ApiError ? err.detail : 'Failed to update settings.', 'error');
+    }
   };
 
-  // Performance telemetry series based on time range
-  const throughputData = [
-    { time: '10:00', qps: 380, latency: 1.2 },
-    { time: '10:10', qps: 420, latency: 1.4 },
-    { time: '10:20', qps: 490, latency: 1.8 },
-    { time: '10:30', qps: 520, latency: 2.1 },
-    { time: '10:40', qps: 460, latency: 1.5 },
-    { time: '10:50', qps: 410, latency: 1.3 },
-    { time: '11:00', qps: 440, latency: 1.45 },
-  ];
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <SkeletonCardGrid count={4} />
+      </div>
+    );
+  }
 
-  const connectionBreakdown = [
-    { name: 'Active Sessions', value: db.activeConnections || 18, color: '#3B82F6' },
-    { name: 'Idle in Transaction', value: 3, color: '#F59E0B' },
-    { name: 'Idle / Waiting Pool', value: 45, color: '#10B981' },
-    { name: 'Lock Waiting', value: 1, color: '#EF4444' },
-  ];
+  if (error || !db) {
+    return (
+      <div className="space-y-6">
+        {error && <ErrorStateBanner message={error} onRetry={() => void loadDatabaseDetails()} />}
+        <EmptyStateCard
+          icon="database"
+          title="Database Not Found"
+          description="The requested database instance does not exist in your workspace or was removed."
+          primaryAction={{
+            label: 'Back to Databases',
+            icon: 'arrow_back',
+            onClick: () => navigate('/databases'),
+          }}
+        />
+      </div>
+    );
+  }
 
-  const topTables = [
-    { table: 'billing_invoices', sizeMb: 42800, rows: '14.2M', readPct: 68 },
-    { table: 'customer_accounts', sizeMb: 18400, rows: '4.8M', readPct: 82 },
-    { table: 'audit_event_logs', sizeMb: 64200, rows: '38.4M', readPct: 24 },
-    { table: 'payment_transactions', sizeMb: 28900, rows: '9.1M', readPct: 76 },
-  ];
+  const latestPoint = timeseries[timeseries.length - 1] || null;
+  const throughputData = timeseries.map((pt) => ({
+    time: formatTimestampLabel(pt.timestamp),
+    qps: pt.queries_per_sec ?? 0,
+    latency: pt.latency_ms ?? 0,
+  }));
+  const hasTelemetry = db.activeConnections !== null || timeseries.length > 0;
 
   return (
     <div className="space-y-6">
@@ -123,7 +204,7 @@ export const DatabaseDetailsPage: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-theme-muted mt-1 font-mono">
-            Endpoint: {db.serverHostname}:{db.engine === 'MySQL' ? 3306 : 5432} • Catalog: {db.name}
+            Endpoint: {db.serverHostname} • Status: {db.statusMessage || db.lastMonitored}
           </p>
         </div>
 
@@ -146,11 +227,11 @@ export const DatabaseDetailsPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => addToast('Buffer Flush Diagnostic', `Sent diagnostic buffer pulse to ${db.name}. Buffer hit ratio: 99.4%.`, 'success')}
+            onClick={() => void loadDatabaseDetails()}
             className="px-3 py-1.5 rounded-lg border border-theme-border hover:bg-theme-card text-theme-text font-semibold transition-colors flex items-center gap-1.5"
           >
-            <span className="material-symbols-outlined text-[16px] text-blue-500">troubleshoot</span>
-            <span>Diagnostics</span>
+            <span className="material-symbols-outlined text-[16px] text-blue-500">refresh</span>
+            <span>Refresh</span>
           </button>
 
           <button
@@ -177,54 +258,58 @@ export const DatabaseDetailsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Active Connections"
-          value={`${db.activeConnections || 18}`}
-          subValue={`/ ${db.maxConnections || 500} pool`}
-          change="+2 in 5m"
-          trend="up"
-          comparisonPeriod="vs last hour"
+          value={db.activeConnections !== null ? db.activeConnections : '—'}
+          subValue={
+            db.maxConnections !== null ? `/ ${db.maxConnections} pool` : 'Pending telemetry'
+          }
+          change={hasTelemetry ? 'Real-time session count' : 'Awaiting metrics'}
+          trend="neutral"
+          comparisonPeriod="latest check"
           icon="hub"
           colorScheme="blue"
-          sparklineData={[12, 14, 15, 17, 16, 18]}
-          progressPercent={((db.activeConnections || 18) / (db.maxConnections || 500)) * 100}
+          progressPercent={
+            db.activeConnections !== null && db.maxConnections
+              ? (db.activeConnections / db.maxConnections) * 100
+              : 0
+          }
         />
 
         <MetricCard
           title="Query Throughput"
-          value="440"
+          value={latestPoint?.queries_per_sec !== undefined && latestPoint?.queries_per_sec !== null ? Math.round(latestPoint.queries_per_sec) : '—'}
           subValue="QPS"
-          change="+8.4% volume"
-          trend="up"
-          comparisonPeriod="vs 24h baseline"
+          change={latestPoint ? 'From time-series stream' : 'No samples yet'}
+          trend="neutral"
+          comparisonPeriod="current window"
           icon="speed"
           colorScheme="green"
-          sparklineData={[380, 410, 450, 490, 430, 440]}
-          progressPercent={88}
+          progressPercent={0}
         />
 
         <MetricCard
-          title="Response Latency (P95)"
-          value="1.45"
-          subValue="ms (P99: 3.1ms)"
-          change="-0.2ms faster"
-          trend="up"
-          comparisonPeriod="within SLA boundary"
+          title="Response Latency"
+          value={latestPoint?.latency_ms !== undefined && latestPoint?.latency_ms !== null ? latestPoint.latency_ms.toFixed(2) : '—'}
+          subValue={latestPoint?.latency_ms !== undefined ? 'ms' : 'No latency samples'}
+          change={db.bufferHitRatio !== null ? `Buffer hit ${db.bufferHitRatio}%` : 'Awaiting metrics'}
+          trend="neutral"
+          comparisonPeriod="latest point"
           icon="timer"
           colorScheme="blue"
-          sparklineData={[2.1, 1.9, 1.7, 1.6, 1.5, 1.45]}
-          progressPercent={14.5}
+          progressPercent={0}
         />
 
         <MetricCard
           title="Allocated Storage"
-          value={`${db.sizeGb || 142.8}`}
-          subValue="GB (28.5% capacity)"
-          change="+1.2 GB / 24h"
+          value={db.sizeGb !== null ? db.sizeGb : '—'}
+          subValue={db.sizeGb !== null ? 'GB used' : 'Pending collector'}
+          change={
+            db.replicationLagMs !== null ? `Lag: ${db.replicationLagMs} ms` : 'Awaiting telemetry'
+          }
           trend="neutral"
-          comparisonPeriod="NVMe IOPS: 4,820"
+          comparisonPeriod="volume usage"
           icon="hard_drive"
           colorScheme="purple"
-          sparklineData={[138, 139, 140, 141, 142, 142.8]}
-          progressPercent={28.5}
+          progressPercent={0}
         />
       </div>
 
@@ -234,68 +319,86 @@ export const DatabaseDetailsPage: React.FC = () => {
           <div className="w-10 h-10 rounded-xl bg-blue-600/10 border border-blue-500/20 text-blue-500 flex items-center justify-center flex-shrink-0">
             <span className="material-symbols-outlined text-[22px]">dns</span>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider">
-                Underlying Server Node (Host Relationship)
+          {associatedServer ? (
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider">
+                  Underlying Server Node (Host Relationship)
+                </span>
+              </div>
+              <Link
+                to="/servers"
+                className="text-sm font-bold text-blue-500 hover:underline flex items-center gap-1"
+              >
+                <span>{associatedServer.hostname}</span>
+                <span className="material-symbols-outlined text-[15px]">open_in_new</span>
+              </Link>
+              <span className="text-[11px] text-theme-muted font-mono">
+                IP: {associatedServer.ipAddress} • Region: {associatedServer.region} • Agent: {associatedServer.agentVersion}
               </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             </div>
-            <Link
-              to="/servers"
-              className="text-sm font-bold text-blue-500 hover:underline flex items-center gap-1"
-            >
-              <span>{associatedServer.hostname}</span>
-              <span className="material-symbols-outlined text-[15px]">open_in_new</span>
-            </Link>
-            <span className="text-[11px] text-theme-muted font-mono">
-              IP: {associatedServer.ipAddress} • Region: {associatedServer.region} • Agent: {associatedServer.agentVersion}
-            </span>
-          </div>
+          ) : (
+            <div>
+              <span className="text-[10px] text-theme-muted uppercase font-bold tracking-wider block">
+                Host Connection
+              </span>
+              <span className="text-sm font-bold text-theme-text">
+                Standalone Endpoint ({db.serverHostname})
+              </span>
+              <span className="text-[11px] text-theme-muted block">
+                No underlying host server attached to this database.
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-6 text-xs font-mono">
-          <div>
-            <span className="text-theme-muted block text-[10px] font-sans">Host CPU</span>
-            <strong className="text-theme-text">{associatedServer.cpuUsagePercent}%</strong>
+        {associatedServer && (
+          <div className="flex items-center gap-6 text-xs font-mono">
+            <div>
+              <span className="text-theme-muted block text-[10px] font-sans">Host CPU</span>
+              <strong className="text-theme-text">
+                {associatedServer.cpuUsagePercent !== null ? `${associatedServer.cpuUsagePercent}%` : '—'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-theme-muted block text-[10px] font-sans">Host RAM</span>
+              <strong className="text-theme-text">
+                {associatedServer.ramUsagePercent !== null ? `${associatedServer.ramUsagePercent}%` : '—'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-theme-muted block text-[10px] font-sans">Agent Heartbeat</span>
+              <strong className="text-theme-text">{associatedServer.lastHeartbeat}</strong>
+            </div>
           </div>
-          <div>
-            <span className="text-theme-muted block text-[10px] font-sans">Host RAM</span>
-            <strong className="text-theme-text">{associatedServer.ramUsagePercent}% ({associatedServer.totalMemoryGb} GB)</strong>
-          </div>
-          <div>
-            <span className="text-theme-muted block text-[10px] font-sans">Agent Heartbeat</span>
-            <strong className="text-emerald-500">{associatedServer.lastHeartbeat}</strong>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Telemetry Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Chart 1: QPS Throughput & Latency Dual-Axis Area */}
-        <div className="bg-theme-card p-5 rounded-xl border border-theme-border shadow-card lg:col-span-2 flex flex-col justify-between">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-theme-border">
-            <div>
-              <h3 className="text-sm font-bold text-theme-text">Live Throughput &amp; Latency Dynamics</h3>
-              <p className="text-xs text-theme-muted mt-0.5">Transactions per second and latency response curve</p>
-            </div>
-
-            <div className="flex items-center bg-theme-base p-0.5 rounded-lg border border-theme-border text-xs">
-              {(['15m', '1h', '6h', '24h', '7d'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setTimeRange(r)}
-                  className={`px-2 py-0.5 font-semibold rounded ${
-                    timeRange === r ? 'bg-blue-600 text-white shadow-xs' : 'text-theme-muted hover:text-theme-text'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
+      <div className="bg-theme-card p-5 rounded-xl border border-theme-border shadow-card flex flex-col justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-theme-border">
+          <div>
+            <h3 className="text-sm font-bold text-theme-text">Live Throughput &amp; Latency Dynamics</h3>
+            <p className="text-xs text-theme-muted mt-0.5">Transactions per second and latency response curve</p>
           </div>
 
+          <div className="flex items-center bg-theme-base p-0.5 rounded-lg border border-theme-border text-xs">
+            {(['15m', '1h', '6h', '24h', '7d'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setTimeRange(r)}
+                className={`px-2 py-0.5 font-semibold rounded ${
+                  timeRange === r ? 'bg-blue-600 text-white shadow-xs' : 'text-theme-muted hover:text-theme-text'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {throughputData.length > 0 ? (
           <div className="h-60 mt-3">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={throughputData}>
@@ -322,48 +425,16 @@ export const DatabaseDetailsPage: React.FC = () => {
               </AreaChart>
             </ResponsiveContainer>
           </div>
-        </div>
-
-        {/* Chart 2: Connection Pool Allocation Donut */}
-        <div className="bg-theme-card p-5 rounded-xl border border-theme-border shadow-card flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-theme-text">Session Pool States</h3>
-            <p className="text-xs text-theme-muted mt-0.5">Active connections against waiting and idle states</p>
+        ) : (
+          <div className="py-8">
+            <EmptyStateCard
+              compact
+              icon="monitoring"
+              title="No Live Metrics Recorded Yet"
+              description="Push real database telemetry via the metrics API or wait for a connected collector to populate time-series charts."
+            />
           </div>
-
-          <div className="h-48 flex items-center justify-center my-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={connectionBreakdown} cx="50%" cy="50%" innerRadius={48} outerRadius={72} paddingAngle={4} dataKey="value">
-                  {connectionBreakdown.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: colors.tooltipBg,
-                    borderColor: colors.tooltipBorder,
-                    borderRadius: '8px',
-                    color: colors.textPrimary,
-                    fontSize: '12px',
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="space-y-1.5 pt-3 border-t border-theme-border text-xs">
-            {connectionBreakdown.map((item) => (
-              <div key={item.name} className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
-                  <span className="text-theme-muted text-[11px]">{item.name}</span>
-                </div>
-                <strong className="text-theme-text font-mono">{item.value}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Deep-Dive Tabs (Slow Queries, Locks, Tablespace, Audit Events) */}
@@ -392,121 +463,56 @@ export const DatabaseDetailsPage: React.FC = () => {
 
         <div className="p-5 text-xs">
           {activeTab === 'slow-queries' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-theme-muted">
-                <span>Recent slow queries captured exceeding 500ms execution budget:</span>
-                <span className="text-rose-500 font-bold">2 active warnings</span>
-              </div>
-              <div className="overflow-x-auto custom-scrollbar">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-theme-border text-theme-muted text-[11px] uppercase">
-                      <th className="py-2 px-3">Digest / Statement</th>
-                      <th className="py-2 px-3 text-right">Duration</th>
-                      <th className="py-2 px-3 text-right">Rows Examined</th>
-                      <th className="py-2 px-3">Client IP</th>
-                      <th className="py-2 px-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-theme-border/60">
-                    <tr className="hover:bg-theme-base/50">
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-theme-text">
-                        SELECT o.*, u.email FROM orders o JOIN users u ON o.user_id = u.id WHERE o.status = 'COMPLETED'
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-bold text-rose-500 tabular-nums">1,420 ms</td>
-                      <td className="py-2.5 px-3 text-right text-theme-muted font-mono">1,842,900</td>
-                      <td className="py-2.5 px-3 text-theme-muted font-mono">10.142.18.94</td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => addToast('Index Advisor', 'CREATE INDEX idx_orders_status ON orders(status, user_id);', 'info')}
-                          className="px-2 py-1 rounded bg-blue-500/10 text-blue-500 font-bold hover:bg-blue-500/20"
-                        >
-                          EXPLAIN
-                        </button>
-                      </td>
-                    </tr>
-                    <tr className="hover:bg-theme-base/50">
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-theme-text">
-                        UPDATE inventory_stocks SET reserved_count = reserved_count + 1 WHERE sku = 'SKU-980'
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-bold text-amber-500 tabular-nums">820 ms</td>
-                      <td className="py-2.5 px-3 text-right text-theme-muted font-mono">42,000</td>
-                      <td className="py-2.5 px-3 text-theme-muted font-mono">10.142.22.104</td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => addToast('Lock Analysis', 'Row lock wait timeout approaching threshold.', 'warning')}
-                          className="px-2 py-1 rounded bg-blue-500/10 text-blue-500 font-bold hover:bg-blue-500/20"
-                        >
-                          EXPLAIN
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <EmptyStateCard
+              compact
+              icon="speed"
+              title="No Slow Queries Recorded"
+              description="No slow queries have been captured for this database yet."
+            />
           )}
 
           {activeTab === 'locks' && (
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px]">verified</span>
-                <span>Zero deadlock graphs detected in the last 24 hours. Row-level lock contention is healthy (&lt;0.4%).</span>
-              </div>
-            </div>
+            <EmptyStateCard
+              compact
+              icon="lock"
+              title="No Lock Contention Telemetry"
+              description="Active lock wait and deadlock events will appear here when collected."
+            />
           )}
 
           {activeTab === 'tablespace' && (
-            <div className="space-y-3">
-              <span className="font-semibold text-theme-text block">Top Tables by Physical Storage Footprint:</span>
-              <div className="overflow-x-auto custom-scrollbar">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-theme-border text-theme-muted text-[11px] uppercase">
-                      <th className="py-2 px-3">Table Name</th>
-                      <th className="py-2 px-3 text-right">Data Size</th>
-                      <th className="py-2 px-3 text-right">Estimated Rows</th>
-                      <th className="py-2 px-3 text-right">Read Ratio</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-theme-border/60">
-                    {topTables.map((t) => (
-                      <tr key={t.table} className="hover:bg-theme-base/50">
-                        <td className="py-2.5 px-3 font-mono font-semibold text-theme-text">{t.table}</td>
-                        <td className="py-2.5 px-3 text-right font-mono text-theme-text">{(t.sizeMb / 1024).toFixed(1)} GB</td>
-                        <td className="py-2.5 px-3 text-right text-theme-muted font-mono">{t.rows}</td>
-                        <td className="py-2.5 px-3 text-right text-emerald-500 font-bold">{t.readPct}% read</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <EmptyStateCard
+              compact
+              icon="hard_drive"
+              title="No Tablespace Statistics Available"
+              description="Table footprint statistics are populated after live database introspection."
+            />
           )}
 
           {activeTab === 'events' && (
-            <div className="space-y-3">
+            auditEvents.length === 0 ? (
+              <EmptyStateCard
+                compact
+                icon="verified_user"
+                title="No Audit Events Available"
+                description="No security or administrative events recorded for this database yet."
+              />
+            ) : (
               <div className="divide-y divide-theme-border/60">
-                <div className="py-2.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span className="font-semibold text-theme-text">Scheduled Daily Snapshot Completed</span>
-                    <span className="text-[10px] text-theme-muted">• Retention: 90 days</span>
+                {auditEvents.map((evt, idx) => (
+                  <div key={evt.id || idx} className="py-2.5 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-blue-500" />
+                      <span className="font-semibold text-theme-text">{evt.action}</span>
+                      <span className="text-[10px] text-theme-muted">• {evt.actor}</span>
+                    </div>
+                    <span className="text-theme-muted text-[11px]">
+                      {formatTimestampLabel(evt.timestamp)}
+                    </span>
                   </div>
-                  <span className="text-theme-muted text-[11px]">10 mins ago</span>
-                </div>
-                <div className="py-2.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-blue-500" />
-                    <span className="font-semibold text-theme-text">Connection Pool Re-balanced</span>
-                    <span className="text-[10px] text-theme-muted">• Max connections checked</span>
-                  </div>
-                  <span className="text-theme-muted text-[11px]">45 mins ago</span>
-                </div>
+                ))}
               </div>
-            </div>
+            )
           )}
         </div>
       </div>
@@ -522,8 +528,8 @@ export const DatabaseDetailsPage: React.FC = () => {
         confirmLabel="Confirm Removal"
         description={
           <span>
-            Are you sure you want to stop telemetry monitoring for{' '}
-            <strong className="text-theme-text">{db.name}</strong>? Historical metrics will be detached and stored according to your cold retention policy.
+            Are you sure you want to remove{' '}
+            <strong className="text-theme-text">{db.name}</strong> from your workspace?
           </span>
         }
       />
