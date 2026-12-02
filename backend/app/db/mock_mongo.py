@@ -8,6 +8,14 @@ class MockAsyncCursor:
     def __init__(self, documents: List[Dict[str, Any]]):
         self.documents = copy.deepcopy(documents)
         self.index = 0
+        self._skip_count = 0
+        self._limit_count: Optional[int] = None
+
+    def _effective_docs(self) -> List[Dict[str, Any]]:
+        docs = self.documents[self._skip_count:] if self._skip_count > 0 else self.documents
+        if self._limit_count is not None:
+            docs = docs[:self._limit_count]
+        return docs
 
     def sort(self, key_or_list, direction=None):
         if isinstance(key_or_list, str):
@@ -19,25 +27,31 @@ class MockAsyncCursor:
             self.documents.sort(key=lambda x: x.get(k, 0) or 0, reverse=reverse)
         return self
 
+    def skip(self, count: int):
+        self._skip_count = max(0, count)
+        return self
+
     def limit(self, count: int):
-        self.documents = self.documents[:count]
+        self._limit_count = max(0, count)
         return self
 
     def __aiter__(self):
+        self._iter_docs = self._effective_docs()
         self.index = 0
         return self
 
     async def __anext__(self):
-        if self.index < len(self.documents):
-            doc = self.documents[self.index]
+        if self.index < len(self._iter_docs):
+            doc = self._iter_docs[self.index]
             self.index += 1
             return doc
         raise StopAsyncIteration
 
     async def to_list(self, length: Optional[int] = None) -> List[Dict[str, Any]]:
+        docs = self._effective_docs()
         if length is not None:
-            return self.documents[:length]
-        return self.documents
+            return docs[:length]
+        return docs
 
 class InsertOneResult:
     def __init__(self, inserted_id):
@@ -72,6 +86,10 @@ class MockAsyncCollection:
                 continue
             if isinstance(v, dict):
                 doc_val = doc.get(k)
+                if "$regex" in v:
+                    flags = re.IGNORECASE if "i" in str(v.get("$options", "")) else 0
+                    if not isinstance(doc_val, str) or not re.search(v["$regex"], doc_val, flags):
+                        return False
                 if "$in" in v and doc_val not in v["$in"]:
                     return False
                 if "$gte" in v and not (doc_val is not None and doc_val >= v["$gte"]):

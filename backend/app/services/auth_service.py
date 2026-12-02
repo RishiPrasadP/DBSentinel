@@ -23,6 +23,7 @@ from backend.app.core.exceptions import (
     EntityNotFoundException,
 )
 from backend.app.db.mongo import get_database
+from backend.app.services.security_service import security_service
 from backend.app.schemas.auth import (
     UserRegisterRequest,
     UserLoginRequest,
@@ -119,6 +120,16 @@ class AuthService:
             )
 
         logger.info("Registered new user id=%s email=%s", user_id, _mask_email(email_norm))
+        await security_service.try_log_audit_event(
+            user_id=user_id,
+            user_email=user_doc["email"],
+            actor=user_doc["email"],
+            action="USER_REGISTER",
+            category="AUTH",
+            severity="INFO",
+            target_resource=f"user:{user_id}",
+            details={"organization": org_name, "role": user_doc["role"]},
+        )
 
         token_data = {"sub": user_id, "email": user_doc["email"], "role": user_doc["role"]}
         access_token = create_access_token(token_data)
@@ -166,6 +177,17 @@ class AuthService:
         access_token = create_access_token(token_data)
         refresh_token = create_refresh_token(token_data)
 
+        await security_service.try_log_audit_event(
+            user_id=user_id,
+            user_email=user_doc["email"],
+            actor=user_doc["email"],
+            action="USER_LOGIN",
+            category="AUTH",
+            severity="INFO",
+            target_resource=f"user:{user_id}",
+            details={"role": user_doc.get("role", "viewer")},
+        )
+
         user_resp = UserResponse(
             id=user_id,
             email=user_doc["email"],
@@ -186,7 +208,10 @@ class AuthService:
         )
 
     async def refresh_access_token(self, payload: RefreshTokenRequest) -> TokenResponse:
-        payload_data = decode_token(payload.refresh_token)
+        try:
+            payload_data = decode_token(payload.refresh_token)
+        except Exception:
+            raise AuthenticationException("Invalid or expired refresh token")
         if not payload_data or (
             payload_data.get("scope") != "refresh_token"
             and payload_data.get("type") != "refresh"
