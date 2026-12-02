@@ -3,8 +3,7 @@ Monitoring & Telemetry Pydantic Schemas for DBSentinel.
 Supports time-series points, batch agent telemetry ingestion, and overview KPIs.
 """
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
-from datetime import datetime
+from typing import Optional, List, Any
 
 
 class SystemMetricPayload(BaseModel):
@@ -53,11 +52,11 @@ MetricBatchRequest = BatchMetricsIngestRequest
 
 class MetricDataPoint(BaseModel):
     timestamp: Any
-    cpu_percent: Optional[float] = 0.0
-    memory_percent: Optional[float] = 0.0
-    active_connections: Optional[int] = 0
-    qps: Optional[float] = 0.0
-    latency_ms: Optional[float] = 0.0
+    cpu_percent: Optional[float] = None
+    memory_percent: Optional[float] = None
+    active_connections: Optional[int] = None
+    qps: Optional[float] = None
+    latency_ms: Optional[float] = None
 
 
 class MetricsAggregationResponse(BaseModel):
@@ -66,6 +65,8 @@ class MetricsAggregationResponse(BaseModel):
     time_range: str = "1h"
     start_time: Any
     end_time: Any
+    has_data: bool = False
+    is_stale: bool = False
     points: List[MetricDataPoint] = []
 
 
@@ -74,11 +75,18 @@ class OverviewMetricsSummary(BaseModel):
     healthy_instances: int = 0
     warning_instances: int = 0
     critical_instances: int = 0
+    pending_instances: int = 0
     total_servers: int = 0
     online_servers: int = 0
-    active_connections: int = 0
-    avg_query_latency_ms: float = 0.0
-    database_cpu_percent: float = 0.0
-    memory_usage_percent: float = 0.0
-    storage_usage_percent: float = 0.0
+    pending_servers: int = 0
+    disconnected_servers: int = 0
     active_alerts: int = 0
+    security_events_count: int = 0
+    has_data: bool = False
+    is_stale: bool = False
+    last_collected_at: Optional[Any] = None
+    active_connections: Optional[int] = None
+    avg_query_latency_ms: Optional[float] = None
+    database_cpu_percent: Optional[float] = None
+    memory_usage_percent: Optional[float] = None
+    storage_usage_percent: Optional[float] = None

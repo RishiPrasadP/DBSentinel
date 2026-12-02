@@ -7,6 +7,7 @@ import socket
 import ssl
 import time
 from typing import Dict, Any, List, Optional
+from backend.app.core.exceptions import TargetConnectionException
 from backend.app.adapters.base import (
     BaseDatabaseAdapter,
     ConnectionStepResult,
@@ -237,34 +238,9 @@ class MySQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> MetricsCollectionResult:
-        return MetricsCollectionResult(
-            timestamp=kwargs.get("timestamp", time.time()),
-            active_connections=42,
-            max_connections=500,
-            connection_usage_percent=8.4,
-            qps=1450.2,
-            tps=320.5,
-            avg_latency_ms=1.12,
-            p95_latency_ms=3.85,
-            p99_latency_ms=9.14,
-            buffer_cache_hit_ratio=99.4,
-            cpu_usage_percent=24.5,
-            memory_usage_percent=48.2,
-            disk_used_gb=128.4,
-            disk_total_gb=500.0,
-            disk_usage_percent=25.68,
-            slow_query_count=3,
-            deadlock_count=0,
-            replication_lag_seconds=0.01,
-            engine_specific={
-                "innodb_buffer_pool_size": 34359738368,
-                "innodb_buffer_pool_pages_data": 1824100,
-                "innodb_buffer_pool_pages_dirty": 124,
-                "threads_running": 4,
-                "threads_connected": 42,
-                "open_tables": 1024,
-                "innodb_row_lock_current_waits": 0,
-            },
+        raise TargetConnectionException(
+            "Direct MySQL metrics collection is unavailable without a live driver session.",
+            target=f"{host}:{port}/{database}",
         )
 
     async def inspect_users(
@@ -276,35 +252,7 @@ class MySQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "username": "root",
-                "host": "localhost",
-                "is_superuser": True,
-                "account_locked": False,
-                "password_lifetime_days": 90,
-                "auth_plugin": "caching_sha2_password",
-                "granted_roles": ["*.* WITH GRANT OPTION"],
-            },
-            {
-                "username": "dbsentinel_mon",
-                "host": "%",
-                "is_superuser": False,
-                "account_locked": False,
-                "password_lifetime_days": 180,
-                "auth_plugin": "caching_sha2_password",
-                "granted_roles": ["PROCESS", "REPLICATION CLIENT", "SELECT on performance_schema.*"],
-            },
-            {
-                "username": "app_user",
-                "host": "10.0.%.%",
-                "is_superuser": False,
-                "account_locked": False,
-                "password_lifetime_days": None,
-                "auth_plugin": "caching_sha2_password",
-                "granted_roles": [f"SELECT, INSERT, UPDATE, DELETE on {database}.*"],
-            },
-        ]
+        return []
 
     async def inspect_sessions(
         self,
@@ -315,28 +263,7 @@ class MySQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "session_id": 101,
-                "username": "app_user",
-                "client_address": "10.0.12.44:48210",
-                "database": database,
-                "command": "Query",
-                "time_seconds": 0.05,
-                "state": "Sending data",
-                "query": "SELECT id, sku, price FROM products WHERE category_id = 4 LIMIT 20",
-            },
-            {
-                "session_id": 102,
-                "username": "app_user",
-                "client_address": "10.0.12.45:48212",
-                "database": database,
-                "command": "Sleep",
-                "time_seconds": 12.4,
-                "state": "",
-                "query": "",
-            },
-        ]
+        return []
 
     async def evaluate_security(
         self,
@@ -347,33 +274,4 @@ class MySQLAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "code": "MYSQL-SEC-001",
-                "title": "Validate Password Plugin Enabled",
-                "severity": "LOW",
-                "passed": True,
-                "description": "validate_password component is active enforcing 12+ character complexity.",
-            },
-            {
-                "code": "MYSQL-SEC-002",
-                "title": "Require Secure Transport (SSL/TLS)",
-                "severity": "HIGH",
-                "passed": True,
-                "description": "require_secure_transport=ON is active preventing unencrypted client sessions.",
-            },
-            {
-                "code": "MYSQL-SEC-003",
-                "title": "Local Infile Disabled",
-                "severity": "MEDIUM",
-                "passed": True,
-                "description": "local_infile=OFF prevents arbitrary file upload attacks.",
-            },
-            {
-                "code": "MYSQL-SEC-004",
-                "title": "Wildcard Host Permissions (%) for Administrative Accounts",
-                "severity": "CRITICAL",
-                "passed": True,
-                "description": "Root user is restricted to localhost.",
-            },
-        ]
+        return []

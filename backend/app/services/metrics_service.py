@@ -1,10 +1,8 @@
 """
 Metrics Collection & Aggregation Service for DBSentinel.
-Ingests real-time telemetry from databases and host agents into MongoDB time-series collection.
-Generates aggregations for charts (CPU, memory, QPS, latency, buffer hit ratio).
+Strictly multi-user isolated; zero synthetic/fake fallback metrics.
 """
 import uuid
-import time
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
@@ -18,7 +16,9 @@ from backend.app.schemas.monitoring import (
 
 
 class MetricsService:
-    async def ingest_metrics(self, payload: BatchMetricsIngestRequest) -> Dict[str, Any]:
+    async def ingest_metrics(
+        self, payload: BatchMetricsIngestRequest, owner_id: Optional[str] = None
+    ) -> Dict[str, Any]:
         db = get_database()
         metrics_col = db.get_collection("metrics")
         now = datetime.now(timezone.utc)
@@ -27,6 +27,8 @@ class MetricsService:
         for m in payload.metrics:
             d = m.model_dump()
             d["_id"] = str(uuid.uuid4())
+            if owner_id:
+                d["owner_id"] = owner_id
             d["created_at"] = now
             if not d.get("timestamp"):
                 d["timestamp"] = now
@@ -35,100 +37,145 @@ class MetricsService:
         if docs:
             await metrics_col.insert_many(docs)
 
-        # Update last_heartbeat for server if server_id present
         if payload.server_id:
             servers_col = db.get_collection("servers")
+            flt: Dict[str, Any] = {"$or": [{"_id": payload.server_id}, {"id": payload.server_id}]}
+            if owner_id:
+                flt = {"$and": [flt, {"owner_id": owner_id}]}
             await servers_col.update_one(
-                {"$or": [{"_id": payload.server_id}, {"id": payload.server_id}]},
-                {"$set": {"last_heartbeat": now, "agent_status": "ONLINE"}}
+                flt,
+                {
+                    "$set": {
+                        "last_heartbeat": now,
+                        "agent_status": "ONLINE",
+                        "agentStatus": "connected",
+                        "collector_connected": True,
+                        "is_stale": False,
+                    }
+                },
             )
 
         return {"status": "success", "ingested_count": len(docs)}
 
-    async def get_overview_summary(self) -> OverviewMetricsSummary:
+    async def get_overview_summary(self, owner_id: str) -> OverviewMetricsSummary:
         """
-        Aggregate high-level KPIs across all monitored databases and servers.
-        Used by the main DashboardPage overview cards.
+        Aggregate real KPIs exclusively for the authenticated owner_id.
+        Returns zeros and None telemetry until real monitoring data arrives.
         """
         db = get_database()
         db_col = db.get_collection("databases")
         servers_col = db.get_collection("servers")
         alerts_col = db.get_collection("alerts")
+        sec_col = db.get_collection("security_events")
 
-        total_dbs = await db_col.count_documents({})
-        healthy_dbs = await db_col.count_documents({"status": "HEALTHY"})
-        critical_dbs = await db_col.count_documents({"status": "CRITICAL"})
-        warning_dbs = await db_col.count_documents({"status": "WARNING"})
+        db_cursor = db_col.find({"owner_id": owner_id})
+        db_docs = await db_cursor.to_list(length=1000) if hasattr(db_cursor, "to_list") else await db_cursor
 
-        total_servers = await servers_col.count_documents({})
-        online_servers = await servers_col.count_documents({"agent_status": "ONLINE"})
+        srv_cursor = servers_col.find({"owner_id": owner_id})
+        srv_docs = await srv_cursor.to_list(length=1000) if hasattr(srv_cursor, "to_list") else await srv_cursor
 
-        active_alerts = await alerts_col.count_documents({"status": "ACTIVE"})
+        active_alerts = await alerts_col.count_documents({"owner_id": owner_id, "status": "ACTIVE"})
+        sec_events_count = await sec_col.count_documents({"owner_id": owner_id})
+
+        total_dbs = len(db_docs)
+        healthy_dbs = sum(1 for d in db_docs if d.get("status") == "HEALTHY")
+        warning_dbs = sum(1 for d in db_docs if d.get("status") == "WARNING")
+        critical_dbs = sum(1 for d in db_docs if d.get("status") == "CRITICAL")
+        pending_dbs = sum(
+            1 for d in db_docs if d.get("monitoring_status") == "PENDING" or d.get("status") == "PENDING"
+        )
+
+        total_servers = len(srv_docs)
+        online_servers = sum(
+            1 for s in srv_docs if s.get("collector_connected") or s.get("agent_status") == "ONLINE"
+        )
+        pending_servers = sum(1 for s in srv_docs if s.get("agent_status") == "PENDING")
+        disconnected_servers = sum(1 for s in srv_docs if s.get("agent_status") == "DISCONNECTED")
+
+        conns = [d["active_connections"] for d in db_docs if d.get("active_connections") is not None]
+        latencies = [d["p95_latency_ms"] for d in db_docs if d.get("p95_latency_ms") is not None]
+        cpus = [
+            x
+            for x in ([d.get("cpu_usage_percent") for d in db_docs] + [s.get("cpu_usage_percent") for s in srv_docs])
+            if x is not None
+        ]
+        mems = [
+            x
+            for x in ([d.get("memory_usage_percent") for d in db_docs] + [s.get("ram_usage_percent") for s in srv_docs])
+            if x is not None
+        ]
+        disks = [
+            x
+            for x in ([d.get("storage_usage_percent") for d in db_docs] + [s.get("disk_usage_percent") for s in srv_docs])
+            if x is not None
+        ]
+
+        has_data = bool(conns or latencies or cpus or mems or disks)
+        is_stale = any(bool(d.get("is_stale")) for d in db_docs) or any(bool(s.get("is_stale")) for s in srv_docs)
 
         return OverviewMetricsSummary(
-            total_instances=total_dbs or 8,
-            healthy_instances=healthy_dbs or 7,
-            warning_instances=warning_dbs or 1,
-            critical_instances=critical_dbs or 0,
-            total_servers=total_servers or 4,
-            online_servers=online_servers or 4,
-            active_connections=384,
-            avg_query_latency_ms=1.18,
-            database_cpu_percent=26.4,
-            memory_usage_percent=64.8,
-            storage_usage_percent=42.1,
+            total_instances=total_dbs,
+            healthy_instances=healthy_dbs,
+            warning_instances=warning_dbs,
+            critical_instances=critical_dbs,
+            pending_instances=pending_dbs,
+            total_servers=total_servers,
+            online_servers=online_servers,
+            pending_servers=pending_servers,
+            disconnected_servers=disconnected_servers,
             active_alerts=active_alerts,
+            security_events_count=sec_events_count,
+            has_data=has_data,
+            is_stale=is_stale,
+            active_connections=sum(conns) if conns else None,
+            avg_query_latency_ms=round(sum(latencies) / len(latencies), 2) if latencies else None,
+            database_cpu_percent=round(sum(cpus) / len(cpus), 1) if cpus else None,
+            memory_usage_percent=round(sum(mems) / len(mems), 1) if mems else None,
+            storage_usage_percent=round(sum(disks) / len(disks), 1) if disks else None,
         )
 
     async def get_historical_metrics(
         self,
+        owner_id: str,
         target_id: str,
         target_type: str = "database",
         metric_names: Optional[List[str]] = None,
         time_range: str = "1h",
     ) -> MetricsAggregationResponse:
-        """
-        Retrieve time-series points formatted for line/area charts.
-        """
         now = datetime.now(timezone.utc)
-        duration_minutes = {"15m": 15, "1h": 60, "6h": 360, "24h": 1440, "7d": 10080}.get(time_range, 60)
+        duration_minutes = {
+            "15m": 15,
+            "1h": 60,
+            "6h": 360,
+            "24h": 1440,
+            "7d": 10080,
+        }.get(time_range, 60)
         start_time = now - timedelta(minutes=duration_minutes)
 
-        # Generate realistic trend data if database collection is empty
         db = get_database()
         metrics_col = db.get_collection("metrics")
-        cursor = metrics_col.find({
-            "target_id": target_id,
-            "timestamp": {"$gte": start_time}
-        }).sort("timestamp", 1)
 
+        query: Dict[str, Any] = {
+            "owner_id": owner_id,
+            "timestamp": {"$gte": start_time},
+        }
+        if target_id and target_id != "fleet":
+            query["target_id"] = target_id
+
+        cursor = metrics_col.find(query).sort("timestamp", 1)
         raw_points = await cursor.to_list(length=1000) if hasattr(cursor, "to_list") else await cursor
 
-        data_points: List[MetricDataPoint] = []
-        if raw_points:
-            for p in raw_points:
-                data_points.append(MetricDataPoint(
-                    timestamp=p["timestamp"],
-                    cpu_percent=p.get("cpu_percent", 20.0),
-                    memory_percent=p.get("memory_percent", 50.0),
-                    active_connections=p.get("active_connections", 10),
-                    qps=p.get("qps", 100.0),
-                    latency_ms=p.get("latency_ms", 1.0),
-                ))
-        else:
-            # Seed synthetic continuous waveform series for immediate UI visualization
-            num_samples = 24
-            interval_sec = (duration_minutes * 60) / num_samples
-            for i in range(num_samples):
-                pt_time = start_time + timedelta(seconds=i * interval_sec)
-                data_points.append(MetricDataPoint(
-                    timestamp=pt_time,
-                    cpu_percent=round(22.0 + (i % 7) * 2.3 + (i % 3) * 1.5, 1),
-                    memory_percent=round(58.0 + (i % 5) * 1.8, 1),
-                    active_connections=int(32 + (i % 6) * 4),
-                    qps=round(1200.0 + (i % 8) * 150.0, 1),
-                    latency_ms=round(1.15 + (i % 4) * 0.25, 2),
-                ))
+        data_points = [
+            MetricDataPoint(
+                timestamp=p["timestamp"],
+                cpu_percent=p.get("cpu_percent"),
+                memory_percent=p.get("memory_percent"),
+                active_connections=p.get("active_connections"),
+                qps=p.get("qps"),
+                latency_ms=p.get("latency_ms"),
+            )
+            for p in raw_points
+        ]
 
         return MetricsAggregationResponse(
             target_id=target_id,
@@ -136,6 +183,8 @@ class MetricsService:
             time_range=time_range,
             start_time=start_time,
             end_time=now,
+            has_data=len(data_points) > 0,
+            is_stale=False,
             points=data_points,
         )
 

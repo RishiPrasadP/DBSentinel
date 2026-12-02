@@ -7,6 +7,7 @@ import socket
 import ssl
 import time
 from typing import Dict, Any, List, Optional
+from backend.app.core.exceptions import TargetConnectionException
 from backend.app.adapters.base import (
     BaseDatabaseAdapter,
     ConnectionStepResult,
@@ -217,33 +218,9 @@ class SQLServerAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> MetricsCollectionResult:
-        return MetricsCollectionResult(
-            timestamp=kwargs.get("timestamp", time.time()),
-            active_connections=56,
-            max_connections=32767,
-            connection_usage_percent=0.17,
-            qps=1890.0,
-            tps=410.0,
-            avg_latency_ms=1.45,
-            p95_latency_ms=4.12,
-            p99_latency_ms=12.5,
-            buffer_cache_hit_ratio=99.2,
-            cpu_usage_percent=32.4,
-            memory_usage_percent=74.1,
-            disk_used_gb=310.5,
-            disk_total_gb=1024.0,
-            disk_usage_percent=30.32,
-            slow_query_count=4,
-            deadlock_count=0,
-            replication_lag_seconds=0.0,
-            engine_specific={
-                "page_life_expectancy_sec": 3840,
-                "batch_requests_per_sec": 1890,
-                "compilations_per_sec": 42,
-                "recompilations_per_sec": 3,
-                "checkpoint_pages_sec": 240,
-                "user_connections": 56,
-            },
+        raise TargetConnectionException(
+            "Direct SQL Server metrics collection is unavailable without a live driver session.",
+            target=f"{host}:{port}/{database}",
         )
 
     async def inspect_users(
@@ -255,23 +232,7 @@ class SQLServerAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "username": "sa",
-                "is_disabled": True,
-                "is_superuser": True,
-                "server_roles": ["sysadmin"],
-                "default_database": "master",
-            },
-            {
-                "username": "dbsentinel_svc",
-                "is_disabled": False,
-                "is_superuser": False,
-                "server_roles": [],
-                "server_permissions": ["VIEW SERVER STATE", "VIEW ANY DEFINITION"],
-                "default_database": database,
-            },
-        ]
+        return []
 
     async def inspect_sessions(
         self,
@@ -282,18 +243,7 @@ class SQLServerAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "session_id": 58,
-                "username": "app_user",
-                "client_address": "10.0.10.82:54210",
-                "database": database,
-                "command": "SELECT",
-                "time_seconds": 0.08,
-                "state": "running",
-                "query": "SELECT TOP 100 OrderID, CustomerID, OrderDate FROM Orders WITH (NOLOCK) ORDER BY OrderDate DESC",
-            }
-        ]
+        return []
 
     async def evaluate_security(
         self,
@@ -304,33 +254,4 @@ class SQLServerAdapter(BaseDatabaseAdapter):
         password: Optional[str] = None,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        return [
-            {
-                "code": "MSSQL-SEC-001",
-                "title": "'sa' Login Account Disabled",
-                "severity": "HIGH",
-                "passed": True,
-                "description": "Built-in 'sa' administrator account is disabled.",
-            },
-            {
-                "code": "MSSQL-SEC-002",
-                "title": "CLR Enabled Option Disabled",
-                "severity": "HIGH",
-                "passed": True,
-                "description": "Common Language Runtime (CLR) user code execution is disabled.",
-            },
-            {
-                "code": "MSSQL-SEC-003",
-                "title": "xp_cmdshell Extended Stored Procedure Disabled",
-                "severity": "CRITICAL",
-                "passed": True,
-                "description": "xp_cmdshell command shell invocation is disabled.",
-            },
-            {
-                "code": "MSSQL-SEC-004",
-                "title": "Transparent Data Encryption (TDE) Active",
-                "severity": "MEDIUM",
-                "passed": True,
-                "description": "Target database is encrypted at rest using AES-256.",
-            },
-        ]
+        return []

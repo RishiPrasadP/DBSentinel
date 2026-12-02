@@ -18,7 +18,10 @@ async def list_users(
 ):
     db = get_database()
     users_col = db.get_collection("users")
-    cursor = users_col.find({})
+    uid = str(current_user.get("id") or current_user.get("_id"))
+    role = (current_user.get("role") or "").lower()
+    query = {} if role in ("superadmin", "super admin") else {"$or": [{"_id": uid}, {"id": uid}]}
+    cursor = users_col.find(query)
     docs = await cursor.to_list(length=200) if hasattr(cursor, "to_list") else await cursor
 
     return [

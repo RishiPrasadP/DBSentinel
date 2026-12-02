@@ -23,6 +23,7 @@ async def init_indexes_and_bootstrap():
         servers = mongo_manager.get_collection("servers")
         await servers.create_index("hostname")
         await servers.create_index("ip_address")
+        await servers.create_index("owner_id")
         await servers.create_index("user_id")
         await servers.create_index("organization_id")
 
@@ -30,6 +31,7 @@ async def init_indexes_and_bootstrap():
         dbs = mongo_manager.get_collection("databases")
         await dbs.create_index("name")
         await dbs.create_index("server_id")
+        await dbs.create_index("owner_id")
         await dbs.create_index("user_id")
         await dbs.create_index("engine")
         await dbs.create_index("health")
@@ -81,28 +83,6 @@ async def init_indexes_and_bootstrap():
         # 14. notifications
         notifs = mongo_manager.get_collection("notifications")
         await notifs.create_index([("user_id", 1), ("read", 1)])
-
-        # First Admin Bootstrap (Never hardcode in routes, use config settings)
-        admin_count = await users.count_documents({"role": "Super Admin"})
-        if admin_count == 0:
-            existing = await users.find_one({"email": settings.FIRST_SUPERADMIN_EMAIL.lower()})
-            if not existing:
-                import uuid
-                admin_id = f"usr_{uuid.uuid4().hex[:12]}"
-                await users.insert_one({
-                    "id": admin_id,
-                    "email": settings.FIRST_SUPERADMIN_EMAIL.lower(),
-                    "full_name": settings.FIRST_SUPERADMIN_NAME,
-                    "organization_id": "org_default",
-                    "organization": "Sentinel Global Observability",
-                    "hashed_password": hash_password(settings.FIRST_SUPERADMIN_PASSWORD),
-                    "role": "Super Admin",
-                    "is_active": True,
-                    "is_verified": True,
-                    "created_at": time.time(),
-                    "updated_at": time.time()
-                })
-                logger.info("Bootstrapped initial Super Admin: %s", settings.FIRST_SUPERADMIN_EMAIL)
 
         logger.info("MongoDB collections and indexes initialized successfully.")
     except Exception as e:

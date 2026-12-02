@@ -1,11 +1,14 @@
 import os
+from pathlib import Path
 from typing import List, Union
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_BACKEND_ENV_FILE = str(Path(__file__).resolve().parent.parent.parent / ".env")
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_BACKEND_ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore"
     )
@@ -43,10 +46,10 @@ class Settings(BaseSettings):
     def FRONTEND_ORIGINS_LIST(self) -> List[str]:
         return self.cors_origins
 
-    # First SuperAdmin Bootstrap
-    FIRST_SUPERADMIN_EMAIL: str = "admin@sentinel.internal"
-    FIRST_SUPERADMIN_PASSWORD: str = "SentinelAdmin2026!"
-    FIRST_SUPERADMIN_NAME: str = "Dr. Sarah Jenkins"
+    # First SuperAdmin Bootstrap defaults (disabled unless explicitly configured via env)
+    FIRST_SUPERADMIN_EMAIL: str = ""
+    FIRST_SUPERADMIN_PASSWORD: str = ""
+    FIRST_SUPERADMIN_NAME: str = ""
 
     @property
     def cors_origins(self) -> List[str]:

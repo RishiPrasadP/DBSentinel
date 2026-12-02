@@ -1,20 +1,25 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional, Any
+
 
 class ReportGenerateRequest(BaseModel):
     title: str = Field(..., min_length=2)
-    category: str = Field(..., description="'SLA', 'Security', 'Performance', 'Audit'")
-    format: str = "PDF"  # 'PDF', 'CSV', 'Both'
-    scope: str = "all_clusters"
-    date_range: str = "Last 30 Days"
+    category: Optional[str] = "Audit"
+    report_type: Optional[str] = "audit"
+    format: str = "PDF"
+    scope: str = "workspace"
+    date_range: Optional[str] = "Last 30 Days"
+
 
 class ReportResponse(BaseModel):
     id: str
+    owner_id: Optional[str] = None
     title: str
-    category: str
-    description: str
-    format: str
-    status: str = "completed"
-    file_size_kb: float
-    download_url: str
-    created_at: float
+    category: str = "Audit"
+    report_type: str = "audit"
+    description: str = ""
+    format: str = "PDF"
+    status: str = "READY"
+    download_url: str = ""
+    generated_at: Optional[Any] = None
+    created_at: Optional[Any] = None

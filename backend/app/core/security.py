@@ -98,7 +98,7 @@ def create_refresh_token(data: Dict[str, Any]) -> str:
     """Generate longer-lived refresh token."""
     return create_jwt_token({**data, "scope": "refresh_token"}, settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400)
 
-def decode_token(token: str) -> Dict[str, Any]:
+def decode_token(token: str, expected_scope: Optional[str] = None) -> Dict[str, Any]:
     """Validate and decode a JWT token."""
     parts = token.split(".")
     if len(parts) != 3:
@@ -123,6 +123,14 @@ def decode_token(token: str) -> Dict[str, Any]:
     payload = json.loads(base64.urlsafe_b64decode(b64_payload.encode("utf-8")).decode("utf-8"))
     if "exp" in payload and payload["exp"] < time.time():
         raise ValueError("Token has expired")
+
+    if expected_scope == "access":
+        if payload.get("scope") == "refresh_token" or payload.get("type") == "refresh":
+            raise ValueError("Refresh token cannot be used for API access")
+    elif expected_scope is not None:
+        token_scope = payload.get("scope") or payload.get("type")
+        if token_scope != expected_scope:
+            raise ValueError(f"Invalid token scope: expected {expected_scope}")
 
     return payload
 

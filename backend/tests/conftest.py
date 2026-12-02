@@ -1,6 +1,7 @@
 """
 Pytest configuration and fixtures for DBSentinel backend test suite.
 """
+import uuid
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
@@ -8,7 +9,7 @@ from httpx import AsyncClient, ASGITransport
 from backend.app.main import app
 from backend.app.db.mongo import mongo_manager
 from backend.app.db.indexes import init_indexes_and_bootstrap
-from backend.app.core.security import create_access_token
+from backend.app.core.security import create_access_token, hash_password
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
@@ -29,9 +30,22 @@ async def async_client():
 @pytest_asyncio.fixture
 async def superadmin_token():
     users_col = mongo_manager.get_collection("users")
-    admin_user = await users_col.find_one({"email": "admin@sentinel.internal"})
+    email = "test-admin@example.internal"
+    admin_user = await users_col.find_one({"email": email})
     if not admin_user:
-        admin_user = await users_col.find_one({})
+        admin_id = f"test_admin_{uuid.uuid4().hex[:10]}"
+        admin_user = {
+            "_id": admin_id,
+            "id": admin_id,
+            "email": email,
+            "full_name": "Test Super Admin",
+            "organization_name": "Test Org",
+            "hashed_password": hash_password("TestAdmin#2026!"),
+            "role": "Super Admin",
+            "is_active": True,
+            "is_verified": True,
+        }
+        await users_col.insert_one(admin_user)
 
     admin_id = admin_user.get("id") or str(admin_user.get("_id"))
     admin_role = admin_user.get("role", "Super Admin")

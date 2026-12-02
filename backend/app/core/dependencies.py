@@ -36,15 +36,16 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
 
 def require_role(allowed_roles: List[str]):
     """Role-based authorization dependency factory."""
-    async def role_checker(current_user: dict = Depends(get_current_user)) -> dict:
-        user_role = current_user.get("role", "Viewer")
-        # Super Admin has access to all functions
-        if user_role == "Super Admin" or "Super Admin" in allowed_roles:
-            return current_user
+    allowed_lower = {r.lower() for r in allowed_roles}
 
-        if user_role not in allowed_roles:
+    async def role_checker(current_user: dict = Depends(get_current_user)) -> dict:
+        user_role = (current_user.get("role") or "Viewer").lower()
+        if user_role in ("superadmin", "super admin") or user_role in allowed_lower:
+            return current_user
+        if user_role not in allowed_lower:
             raise AuthorizationException(
-                f"Action requires one of the following roles: {', '.join(allowed_roles)}. Current role: {user_role}"
+                f"Action requires one of the following roles: {', '.join(allowed_roles)}. Current role: {current_user.get('role')}"
             )
         return current_user
+
     return role_checker
