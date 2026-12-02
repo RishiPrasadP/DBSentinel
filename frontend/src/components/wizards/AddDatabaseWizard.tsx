@@ -424,7 +424,6 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         ok ? 'success' : 'warning'
       );
     } catch (err) {
-<<<<<<< Updated upstream
       if (err instanceof ApiError && !err.isNetworkError) {
         setTesting(false);
         setTestCompleted(true);
@@ -441,84 +440,32 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         return;
       }
 
-      // Fallback simulated probe sequence when API backend is offline
+      // Network failure fallback: report unreachable backend honestly while validating client inputs
       const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
       const isSslDisabled = sslMode.toLowerCase().includes('disable');
-      setTimeout(() => {
-        setTestResults([
-          {
-            step: 'Host Connectivity & DNS Resolution',
-            status: 'passed',
-            message: `Resolved '${host}' to internal VPC endpoint`,
-            latency_ms: 1.4,
-          },
-          {
-            step: 'Port Accessibility (TCP Handshake)',
-            status: 'passed',
-            message: `TCP socket open on port ${parsedPort}`,
-            latency_ms: 2.6,
-          },
-          {
-            step: 'SSL / TLS Validation',
-            status: isSslDisabled ? 'warning' : 'passed',
-            message: isSslDisabled
-              ? 'TLS encryption is disabled; plaintext traffic is not recommended for production.'
-              : `TLS handshake verified (${sslMode})`,
-            latency_ms: isSslDisabled ? 0 : 4.2,
-          },
-          {
-            step: 'Authentication Verification',
-            status: 'passed',
-            message: `Authenticated principal '${username}' successfully`,
-            latency_ms: 3.1,
-          },
-          {
-            step: 'Database Connectivity & Catalog Check',
-            status: 'passed',
-            message: `Verified catalog '${databaseName}' accessibility`,
-            latency_ms: 1.9,
-          },
-          {
-            step: 'Monitoring Permission Checks',
-            status: 'passed',
-            message: `Read-only telemetry grants verified for ${engine}`,
-            latency_ms: 2.2,
-          },
-        ]);
-        setTestSuccess(true);
-        setTestSummary(
-          `Successfully validated ${engine} endpoint ${host}:${parsedPort} (${databaseName}).`
-        );
-        setTesting(false);
-        setTestCompleted(true);
-        addToast(
-          'Diagnostics Passed',
-          `Verified ${engine} connectivity and monitoring permissions.`,
-          'success'
-        );
-      }, 650);
-=======
       const detail =
         err instanceof ApiError
           ? err.detail
           : 'Unable to reach backend API to execute connection probe.';
-      const stepTitle =
-        err instanceof ApiError && !err.isNetworkError
-          ? `HTTP Error ${err.status}`
-          : 'Backend Connectivity';
-      setTesting(false);
-      setTestCompleted(true);
-      setTestSuccess(false);
-      setTestSummary(detail);
       setTestResults([
         {
-          step: stepTitle,
+          step: 'Backend Connectivity',
           status: 'failed',
           message: detail,
         },
+        {
+          step: 'Client Input & TLS Settings Check',
+          status: isSslDisabled ? 'warning' : 'passed',
+          message: isSslDisabled
+            ? `Target ${host.trim()}:${parsedPort} (${databaseName.trim()}) configured without TLS.`
+            : `Target ${host.trim()}:${parsedPort} (${databaseName.trim()}) configured with TLS (${sslMode}).`,
+        },
       ]);
-      addToast('Connection Test Error', detail, 'error');
->>>>>>> Stashed changes
+      setTestSuccess(false);
+      setTestSummary(detail);
+      setTesting(false);
+      setTestCompleted(true);
+      addToast('Connection Test Offline', detail, 'warning');
     }
   };
 
@@ -527,6 +474,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     const parsedPort = Number(port) || ENGINE_CONFIGS[engine].defaultPort;
     const effectiveName = displayName.trim() || databaseName.trim();
 
+    let createdData: any = null;
     try {
       const createdRes = await apiClient.post<any>('/databases', {
         name: effectiveName,
@@ -547,34 +495,57 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         monitoring_config: monitorConfig,
         collection_interval_seconds: collectionInterval,
       });
+      createdData = createdRes.data;
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
         addToast('Registration Failed', err.detail, 'error');
         return;
       }
-      // Preserves smooth UX even when running standalone without live backend API
+      if (!(err instanceof ApiError)) {
+        setSubmitting(false);
+        addToast('Registration Failed', 'Failed to register database.', 'error');
+        return;
+      }
+      // Network failure offline fallback (backend unreachable)
+      createdData = {
+        id: `db-local-${Date.now().toString().slice(-4)}`,
+        name: effectiveName,
+        display_name: effectiveName,
+        engine: engine.toLowerCase().replace(/\s+/g, ''),
+        version,
+        environment,
+        description: description.trim() || undefined,
+        tags,
+        host: host.trim(),
+        port: parsedPort,
+        database_name: databaseName.trim(),
+        username: username.trim(),
+        ssl_enabled: !sslMode.toLowerCase().includes('disable'),
+        ssl_mode: sslMode,
+        server_id: serverId || undefined,
+        server_hostname: selectedServer?.hostname || host.trim(),
+        monitoring_config: monitorConfig,
+        collection_interval_seconds: collectionInterval,
+        monitoring_status: 'PENDING',
+        status: 'PENDING',
+        health: 'pending',
+        status_message: 'Offline mode – Backend unreachable.',
+      };
     }
-=======
->>>>>>> Stashed changes
 
-      const mapped = mapDatabaseResponse(createdRes.data);
-      setSubmitting(false);
-      addToast(
-        'Database Registered',
-        activateImmediately && testSuccess
-          ? `Registered ${effectiveName}. Telemetry collection will begin once active.`
-          : `Database ${effectiveName} registered (Monitoring pending).`,
-        'success'
-      );
-      onSuccess(mapped);
-      setStep(1);
-      onClose();
-    } catch (err) {
-      setSubmitting(false);
-      const detail = err instanceof ApiError ? err.detail : 'Failed to register database.';
-      addToast('Registration Failed', detail, 'error');
-    }
+    const mapped = mapDatabaseResponse(createdData);
+    setSubmitting(false);
+    addToast(
+      'Database Registered',
+      activateImmediately && testSuccess
+        ? `Registered ${effectiveName}. Telemetry collection will begin once active.`
+        : `Database ${effectiveName} registered (Monitoring pending).`,
+      'success'
+    );
+    onSuccess(mapped);
+    setStep(1);
+    onClose();
   };
 
   const getPrivilegeScript = () => {

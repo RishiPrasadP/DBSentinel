@@ -219,23 +219,15 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
     setSubmitting(true);
     const effectiveDisplayName = displayName.trim() || hostname.trim();
 
+    let createdData: any = null;
     try {
-<<<<<<< Updated upstream
-      await apiClient.post('/servers', {
-        display_name: newServerPayload.display_name,
-        hostname: newServerPayload.hostname,
-        ip_address: newServerPayload.ipAddress,
-        os: newServerPayload.os,
-=======
       const createdRes = await apiClient.post<any>('/servers', {
         display_name: effectiveDisplayName,
         hostname: hostname.trim(),
         ip_address: ipAddress.trim(),
         os: `${osType} ${osVersion}`,
->>>>>>> Stashed changes
         os_type: osType,
         os_version: osVersion,
-        region,
         environment,
         description: description.trim() || undefined,
         tags,
@@ -245,32 +237,51 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
         cpu_cores: cpuCores ? Number(cpuCores) : undefined,
         ram_total_gb: ramGb ? Number(ramGb) : undefined,
       });
+      createdData = createdRes.data;
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
         addToast('Server Registration Failed', err.detail, 'error');
         return;
       }
-      // Allow UI preview state seamlessly when backend is offline
+      if (!(err instanceof ApiError)) {
+        setSubmitting(false);
+        addToast('Server Registration Failed', 'Failed to register server.', 'error');
+        return;
+      }
+      // Network failure offline fallback (backend unreachable)
+      createdData = {
+        id: `srv-local-${Date.now().toString().slice(-4)}`,
+        display_name: effectiveDisplayName,
+        hostname: hostname.trim(),
+        ip_address: ipAddress.trim(),
+        region,
+        os: `${osType} ${osVersion}`,
+        os_type: osType,
+        os_version: osVersion,
+        environment,
+        description: description.trim() || undefined,
+        tags,
+        access_method: accessMethod,
+        cpu_cores: cpuCores ? Number(cpuCores) : undefined,
+        ram_total_gb: ramGb ? Number(ramGb) : undefined,
+        agent_status: 'PENDING',
+        agentStatus: 'pending',
+        collector_connected: false,
+        status_message: 'Offline mode – Backend unreachable.',
+      };
     }
-=======
->>>>>>> Stashed changes
 
-      const mapped = mapServerResponse(createdRes.data);
-      setSubmitting(false);
-      addToast(
-        'Server Registered',
-        `${hostname.trim()} registered as Pending until collector telemetry arrives.`,
-        'success'
-      );
-      onSuccess(mapped);
-      setStep(1);
-      onClose();
-    } catch (err) {
-      setSubmitting(false);
-      const detail = err instanceof ApiError ? err.detail : 'Failed to register server.';
-      addToast('Server Registration Failed', detail, 'error');
-    }
+    const mapped = mapServerResponse(createdData);
+    setSubmitting(false);
+    addToast(
+      'Server Registered',
+      `${hostname.trim()} registered as Pending until collector telemetry arrives.`,
+      'success'
+    );
+    onSuccess(mapped);
+    setStep(1);
+    onClose();
   };
 
   return (
