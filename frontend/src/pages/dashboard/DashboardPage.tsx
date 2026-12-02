@@ -21,6 +21,7 @@ import {
 import { ServerNode, DatabaseInstance } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import {
   ResponsiveContainer,
   PieChart,
@@ -55,6 +56,8 @@ export const DashboardPage: React.FC = () => {
   const [wizardOpen, setWizardOpen] = useState<boolean>(false);
   const [serverWizardOpen, setServerWizardOpen] = useState<boolean>(false);
 
+  const { isAuthenticated, isInitializing } = useAuth();
+
   const [overview, setOverview] = useState<any>(null);
   const [databases, setDatabases] = useState<DatabaseInstance[]>([]);
   const [servers, setServers] = useState<ServerNode[]>([]);
@@ -63,6 +66,7 @@ export const DashboardPage: React.FC = () => {
   const [timeseriesPoints, setTimeseriesPoints] = useState<any[]>([]);
 
   const fetchDashboardData = React.useCallback(async (range: string, showSpinner = false) => {
+    if (!isAuthenticated || isInitializing) return;
     if (showSpinner) setLoading(true);
     setError(null);
     try {
@@ -105,16 +109,20 @@ export const DashboardPage: React.FC = () => {
         setTimeseriesPoints([]);
       }
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return;
+      }
       const msg = err instanceof ApiError ? err.detail : 'Unable to load dashboard workspace.';
       setError(msg);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated, isInitializing]);
 
   React.useEffect(() => {
+    if (!isAuthenticated || isInitializing) return;
     void fetchDashboardData(selectedRange, true);
-  }, [fetchDashboardData, selectedRange]);
+  }, [fetchDashboardData, selectedRange, isAuthenticated, isInitializing]);
 
   const handleRefresh = () => {
     setRefreshing(true);
