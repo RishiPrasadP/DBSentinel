@@ -426,6 +426,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
       );
     } catch (err) {
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
       if (err instanceof ApiError && !err.isNetworkError) {
         setTesting(false);
         setTestCompleted(true);
@@ -498,6 +499,8 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         );
       }, 650);
 =======
+=======
+>>>>>>> Stashed changes
       const detail =
         err instanceof ApiError
           ? err.detail
@@ -518,7 +521,6 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         },
       ]);
       addToast('Connection Test Error', detail, 'error');
->>>>>>> Stashed changes
     }
   };
 
@@ -548,6 +550,7 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         collection_interval_seconds: collectionInterval,
       });
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
@@ -556,6 +559,8 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
       }
       // Preserves smooth UX even when running standalone without live backend API
     }
+=======
+>>>>>>> Stashed changes
 =======
 >>>>>>> Stashed changes
 

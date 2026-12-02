@@ -220,19 +220,11 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
     const effectiveDisplayName = displayName.trim() || hostname.trim();
 
     try {
-<<<<<<< Updated upstream
-      await apiClient.post('/servers', {
-        display_name: newServerPayload.display_name,
-        hostname: newServerPayload.hostname,
-        ip_address: newServerPayload.ipAddress,
-        os: newServerPayload.os,
-=======
       const createdRes = await apiClient.post<any>('/servers', {
         display_name: effectiveDisplayName,
         hostname: hostname.trim(),
         ip_address: ipAddress.trim(),
         os: `${osType} ${osVersion}`,
->>>>>>> Stashed changes
         os_type: osType,
         os_version: osVersion,
         region,
@@ -246,6 +238,7 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
         ram_total_gb: ramGb ? Number(ramGb) : undefined,
       });
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
     } catch (err) {
       if (err instanceof ApiError && !err.isNetworkError) {
         setSubmitting(false);
@@ -254,6 +247,8 @@ export const AddServerWizard: React.FC<AddServerWizardProps> = ({
       }
       // Allow UI preview state seamlessly
     }
+=======
+>>>>>>> Stashed changes
 =======
 >>>>>>> Stashed changes
 
