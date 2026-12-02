@@ -23,7 +23,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const navigate = useNavigate();
   const { theme, setTheme, isDark } = useTheme();
   const { addToast } = useToast();
-  const { user, logout } = useAuth();
+  const { user, logout, isAuthenticated, isInitializing } = useAuth();
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -61,7 +61,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const [alerts, setAlerts] = useState<any[]>([]);
   const [connectedServerCount, setConnectedServerCount] = useState(0);
 
-  const loadHeaderTelemetry = async () => {
+  const loadHeaderTelemetry = React.useCallback(async () => {
+    if (!isAuthenticated || isInitializing) return;
     try {
       const [srvRes, dbRes, alertRes] = await Promise.all([
         apiClient.get<any[]>('/servers').catch(() => ({ data: [] })),
@@ -96,11 +97,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     } catch {
       // Gracefully keep empty workspace
     }
-  };
+  }, [isAuthenticated, isInitializing]);
 
   useEffect(() => {
+    if (!isAuthenticated || isInitializing) return;
     void loadHeaderTelemetry();
-  }, []);
+  }, [isAuthenticated, isInitializing, loadHeaderTelemetry]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);

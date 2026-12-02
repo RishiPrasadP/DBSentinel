@@ -1,6 +1,36 @@
 // Centralized API client for DBSentinel FastAPI backend
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api/v1';
 
+export const AUTH_TOKEN_STORAGE_KEY = 'dbsentinel_auth_token';
+export const AUTH_REFRESH_TOKEN_STORAGE_KEY = 'dbsentinel_refresh_token';
+
+const PUBLIC_AUTH_ENDPOINTS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+function isPublicAuthEndpoint(endpoint: string): boolean {
+  const pathOnly = endpoint.split('?')[0];
+  return PUBLIC_AUTH_ENDPOINTS.some((pub) => pathOnly === pub || pathOnly.startsWith(`${pub}/`));
+}
+
+export function isJwtExpiredOrExpiring(token: string, skewSeconds = 15): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== 'number') return true;
+    return payload.exp * 1000 <= Date.now() + skewSeconds * 1000;
+  } catch {
+    return true;
+  }
+}
+
 export interface ApiResponse<T> {
   success: boolean;
   data: T;
@@ -137,31 +167,152 @@ function mapHttpError(status: number, statusText: string, backendDetail: string)
 class ApiClient {
   private baseUrl: string;
   private token: string | null = null;
+  private refreshTokenValue: string | null = null;
+  private refreshPromise: Promise<string | null> | null = null;
+  private unauthorizedListeners = new Set<() => void>();
+  private handlingUnauthorized = false;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
-    const saved = localStorage.getItem('dbsentinel_auth_token');
+    const saved = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
     this.token = saved && !saved.startsWith('sentinel_session_') ? saved : null;
+    const savedRefresh = localStorage.getItem(AUTH_REFRESH_TOKEN_STORAGE_KEY);
+    this.refreshTokenValue = savedRefresh || null;
+  }
+
+  getToken(): string | null {
+    if (this.token) {
+      return this.token;
+    }
+    const saved = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (saved && !saved.startsWith('sentinel_session_')) {
+      this.token = saved;
+      return saved;
+    }
+    return null;
+  }
+
+  getRefreshToken(): string | null {
+    if (this.refreshTokenValue) {
+      return this.refreshTokenValue;
+    }
+    const saved = localStorage.getItem(AUTH_REFRESH_TOKEN_STORAGE_KEY);
+    if (saved) {
+      this.refreshTokenValue = saved;
+      return saved;
+    }
+    return null;
   }
 
   setToken(token: string | null) {
     this.token = token;
     if (token) {
-      localStorage.setItem('dbsentinel_auth_token', token);
+      this.handlingUnauthorized = false;
+      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
     } else {
-      localStorage.removeItem('dbsentinel_auth_token');
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     }
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
+  setTokens(accessToken: string | null, refreshToken?: string | null) {
+    this.setToken(accessToken);
+    if (refreshToken !== undefined) {
+      this.refreshTokenValue = refreshToken;
+      if (refreshToken) {
+        localStorage.setItem(AUTH_REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+      } else {
+        localStorage.removeItem(AUTH_REFRESH_TOKEN_STORAGE_KEY);
+      }
+    }
+  }
+
+  onUnauthorized(listener: () => void): () => void {
+    this.unauthorizedListeners.add(listener);
+    return () => {
+      this.unauthorizedListeners.delete(listener);
+    };
+  }
+
+  private notifyUnauthorized() {
+    if (this.handlingUnauthorized) return;
+    this.handlingUnauthorized = true;
+    this.setTokens(null, null);
+    this.unauthorizedListeners.forEach((listener) => {
+      try {
+        listener();
+      } catch {
+        // Ignore subscriber error during cleanup
+      }
+    });
+  }
+
+  async ensureValidToken(): Promise<string | null> {
+    const current = this.getToken();
+    if (current && !isJwtExpiredOrExpiring(current)) {
+      return current;
+    }
+    if (this.getRefreshToken()) {
+      return this.attemptTokenRefresh();
+    }
+    return null;
+  }
+
+  private async attemptTokenRefresh(): Promise<string | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    const refreshToken = this.getRefreshToken();
+    if (!refreshToken) {
+      return null;
+    }
+
+    this.refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (!res.ok) {
+          return null;
+        }
+        const data = (await res.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+        };
+        if (!data?.access_token) {
+          return null;
+        }
+        this.setTokens(data.access_token, data.refresh_token ?? refreshToken);
+        return data.access_token;
+      } catch {
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {},
+    hasRetried = false
+  ): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(options.headers as Record<string, string>),
     };
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    const isPublicAuth = isPublicAuthEndpoint(endpoint);
+    if (!isPublicAuth) {
+      const activeToken = this.getToken();
+      if (activeToken) {
+        headers['Authorization'] = `Bearer ${activeToken}`;
+      }
     }
 
     let response: Response;
@@ -177,6 +328,27 @@ class ApiClient {
         true,
         'NETWORK_ERROR'
       );
+    }
+
+    if (response.status === 401 && !isPublicAuth) {
+      if (!hasRetried && this.getRefreshToken()) {
+        const refreshedToken = await this.attemptTokenRefresh();
+        if (refreshedToken) {
+          return this.request<T>(endpoint, options, true);
+        }
+      }
+
+      let unauthorizedBody: unknown = null;
+      try {
+        const text = await response.text();
+        unauthorizedBody = text ? JSON.parse(text) : null;
+      } catch {
+        unauthorizedBody = null;
+      }
+
+      this.notifyUnauthorized();
+      const detail = extractBackendDetail(unauthorizedBody);
+      throw mapHttpError(response.status, response.statusText, detail);
     }
 
     if (response.status === 204) {

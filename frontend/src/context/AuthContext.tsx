@@ -1,5 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { apiClient, ApiError } from '@/services/api/apiClient';
+import {
+  apiClient,
+  ApiError,
+  AUTH_TOKEN_STORAGE_KEY,
+  AUTH_REFRESH_TOKEN_STORAGE_KEY,
+} from '@/services/api/apiClient';
 
 export interface User {
   id: string;
@@ -30,6 +35,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  isInitializing: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<AuthResult>;
   register: (data: RegisterData) => Promise<AuthResult>;
@@ -40,13 +46,15 @@ interface AuthContextType {
   logout: () => void;
 }
 
-const TOKEN_KEY = 'dbsentinel_auth_token';
+const TOKEN_KEY = AUTH_TOKEN_STORAGE_KEY;
+const REFRESH_TOKEN_KEY = AUTH_REFRESH_TOKEN_STORAGE_KEY;
 const USER_KEY = 'dbsentinel_user';
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
   token: null,
   isAuthenticated: false,
+  isInitializing: false,
   isLoading: false,
   login: async () => ({ success: false }),
   register: async () => ({ success: false }),
@@ -64,6 +72,22 @@ function readStoredToken(): string | null {
     return null;
   }
   return saved;
+}
+
+function readStoredRefreshToken(): string | null {
+  const saved = localStorage.getItem(REFRESH_TOKEN_KEY);
+  return saved || null;
+}
+
+function mapBackendUser(raw: any): User {
+  return {
+    id: raw.id,
+    fullName: raw.full_name || raw.fullName || raw.email,
+    email: raw.email,
+    organization: raw.organization_name || raw.organization,
+    isVerified: raw.is_verified ?? true,
+    role: raw.role || 'viewer',
+  };
 }
 
 function readStoredUser(hasToken: boolean): User | null {
@@ -98,55 +122,93 @@ function formatAuthError(err: unknown, fallback: string): AuthResult {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [token, setToken] = useState<string | null>(() => readStoredToken());
-  const [user, setUser] = useState<User | null>(() => readStoredUser(Boolean(readStoredToken())));
+  const [user, setUser] = useState<User | null>(() =>
+    readStoredUser(Boolean(readStoredToken() || readStoredRefreshToken()))
+  );
+  const [isInitializing, setIsInitializing] = useState<boolean>(() =>
+    Boolean(readStoredToken() || readStoredRefreshToken())
+  );
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
+    setIsInitializing(false);
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
-    apiClient.setToken(null);
+    apiClient.setTokens(null, null);
   }, []);
 
   useEffect(() => {
-    apiClient.setToken(token);
-  }, [token]);
+    return apiClient.onUnauthorized(() => {
+      setToken(null);
+      setUser(null);
+      setIsInitializing(false);
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+    });
+  }, []);
 
-  // Verify existing stored JWT with backend when present
+  // Validate persisted session once on startup before protected layout queries fire
   useEffect(() => {
-    if (!token) return;
+    const hasStoredCredentials = Boolean(readStoredToken() || readStoredRefreshToken());
+    if (!hasStoredCredentials) {
+      setIsInitializing(false);
+      return;
+    }
+
     let active = true;
-    apiClient
-      .get<any>('/auth/me')
-      .then((res) => {
-        if (!active || !res.data) return;
-        const u: User = {
-          id: res.data.id,
-          fullName: res.data.full_name || res.data.fullName || res.data.email,
-          email: res.data.email,
-          organization: res.data.organization_name || res.data.organization,
-          isVerified: res.data.is_verified ?? true,
-          role: res.data.role || 'viewer',
-        };
-        setUser(u);
-        localStorage.setItem(USER_KEY, JSON.stringify(u));
-      })
-      .catch((err) => {
+    const verifyInitialSession = async () => {
+      try {
+        const validToken = await apiClient.ensureValidToken();
+        if (!active) return;
+
+        if (!validToken) {
+          logout();
+          return;
+        }
+
+        setToken(validToken);
+        const res = await apiClient.get<any>('/auth/me');
+        if (!active) return;
+
+        if (res.data) {
+          const u = mapBackendUser(res.data);
+          setUser(u);
+          localStorage.setItem(USER_KEY, JSON.stringify(u));
+          const latestToken = apiClient.getToken();
+          if (latestToken) {
+            setToken(latestToken);
+          }
+        }
+      } catch (err) {
         if (!active) return;
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
           logout();
         }
-      });
+      } finally {
+        if (active) {
+          setIsInitializing(false);
+        }
+      }
+    };
+
+    void verifyInitialSession();
     return () => {
       active = false;
     };
-  }, [token, logout]);
+  }, [logout]);
 
   const login = async (email: string, password: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
-      const res = await apiClient.post<{ access_token: string; user: any }>('/auth/login', {
+      const res = await apiClient.post<{
+        access_token: string;
+        refresh_token?: string;
+        user: any;
+      }>('/auth/login', {
         email: email.trim(),
         password,
       });
@@ -159,21 +221,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
-      const backendUser = res.data.user;
-      const u: User = {
-        id: backendUser.id,
-        fullName: backendUser.full_name || backendUser.fullName || backendUser.email,
-        email: backendUser.email,
-        organization: backendUser.organization_name || backendUser.organization,
-        isVerified: backendUser.is_verified ?? true,
-        role: backendUser.role || 'viewer',
-      };
+      const u = mapBackendUser(res.data.user);
+      const refreshToken = res.data.refresh_token ?? null;
+
+      apiClient.setTokens(res.data.access_token, refreshToken);
+      localStorage.setItem(TOKEN_KEY, res.data.access_token);
+      if (refreshToken) {
+        localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+      } else {
+        localStorage.removeItem(REFRESH_TOKEN_KEY);
+      }
+      localStorage.setItem(USER_KEY, JSON.stringify(u));
 
       setToken(res.data.access_token);
       setUser(u);
-      localStorage.setItem(TOKEN_KEY, res.data.access_token);
-      localStorage.setItem(USER_KEY, JSON.stringify(u));
-      apiClient.setToken(res.data.access_token);
+      setIsInitializing(false);
       setIsLoading(false);
       return { success: true };
     } catch (err) {
@@ -289,6 +351,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         token,
         isAuthenticated: Boolean(token && user),
+        isInitializing,
         isLoading,
         login,
         register,
