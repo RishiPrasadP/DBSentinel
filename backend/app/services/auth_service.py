@@ -45,6 +45,25 @@ def _mask_email(email: str) -> str:
     return f"{prefix}***@{domain}"
 
 
+async def _record_auth_audit(
+    user_id: str,
+    user_email: str,
+    action: str,
+    details: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Best-effort audit log insert compatible with SecurityService.log_audit_event."""
+    try:
+        await security_service.log_audit_event(
+            owner_id=user_id,
+            user_email=user_email,
+            action=action,
+            target_resource=f"user:{user_id}",
+            details=details or {},
+        )
+    except Exception as exc:
+        logger.warning("Failed to record auth audit event action=%s: %s", action, exc)
+
+
 class AuthService:
     def __init__(self):
         pass
@@ -120,19 +139,12 @@ class AuthService:
             )
 
         logger.info("Registered new user id=%s email=%s", user_id, _mask_email(email_norm))
-<<<<<<< HEAD
-=======
-        await security_service.try_log_audit_event(
+        await _record_auth_audit(
             user_id=user_id,
             user_email=user_doc["email"],
-            actor=user_doc["email"],
             action="USER_REGISTER",
-            category="AUTH",
-            severity="INFO",
-            target_resource=f"user:{user_id}",
             details={"organization": org_name, "role": user_doc["role"]},
         )
->>>>>>> backend
 
         token_data = {"sub": user_id, "email": user_doc["email"], "role": user_doc["role"]}
         access_token = create_access_token(token_data)
@@ -180,14 +192,10 @@ class AuthService:
         access_token = create_access_token(token_data)
         refresh_token = create_refresh_token(token_data)
 
-        await security_service.try_log_audit_event(
+        await _record_auth_audit(
             user_id=user_id,
             user_email=user_doc["email"],
-            actor=user_doc["email"],
             action="USER_LOGIN",
-            category="AUTH",
-            severity="INFO",
-            target_resource=f"user:{user_id}",
             details={"role": user_doc.get("role", "viewer")},
         )
 
@@ -211,14 +219,10 @@ class AuthService:
         )
 
     async def refresh_access_token(self, payload: RefreshTokenRequest) -> TokenResponse:
-<<<<<<< HEAD
-        payload_data = decode_token(payload.refresh_token)
-=======
         try:
             payload_data = decode_token(payload.refresh_token)
         except Exception:
             raise AuthenticationException("Invalid or expired refresh token")
->>>>>>> backend
         if not payload_data or (
             payload_data.get("scope") != "refresh_token"
             and payload_data.get("type") != "refresh"
