@@ -182,8 +182,9 @@ class DatabaseService:
         update_fields: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
         data = payload.model_dump(exclude_unset=True)
 
-        if "password" in data and data["password"]:
-            update_fields["encrypted_password"] = encrypt_credential(data.pop("password"))
+        pw_val = data.pop("password", None)
+        if pw_val:
+            update_fields["encrypted_password"] = encrypt_credential(pw_val)
 
         for k, v in data.items():
             if v is not None:

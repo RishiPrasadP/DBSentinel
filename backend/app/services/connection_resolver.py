@@ -93,6 +93,19 @@ def parse_connection_uri(uri: str) -> Dict[str, Any]:
         db_path = db_path.split("/", 1)[0]
 
     qs = parse_qs(parsed.query or "")
+    qs_lower = {k.lower(): [v.lower() for v in vals] for k, vals in qs.items()}
+    if (
+        "true" in qs_lower.get("tlsallowinvalidcertificates", [])
+        or "1" in qs_lower.get("tlsallowinvalidcertificates", [])
+        or "true" in qs_lower.get("tlsinsecure", [])
+        or "1" in qs_lower.get("tlsinsecure", [])
+        or "cert_none" in qs_lower.get("ssl_cert_reqs", [])
+    ):
+        raise DBSentinelException(
+            status_code=400,
+            detail="Disabling TLS certificate verification in connection URIs is not permitted.",
+        )
+
     ssl_param = (qs.get("ssl", [""])[0] or qs.get("tls", [""])[0]).lower()
     ssl_mode = (qs.get("sslmode", [""])[0] or "").lower()
     ssl_enabled = (

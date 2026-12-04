@@ -16,10 +16,20 @@ IFS=','
 for raw_cidr in $ALLOWED_NETS; do
     cidr="$(printf '%s' "$raw_cidr" | tr -d '[:space:]')"
     if [ -n "$cidr" ]; then
+        case "$cidr" in
+            *[!0-9a-fA-F.:/]*)
+                echo "[DBSentinel Nginx] ERROR: Invalid characters in ALLOWED_NETWORKS entry '${cidr}'." >&2
+                exit 1
+                ;;
+        esac
         printf 'allow %s;\n' "$cidr" >> "$ALLOW_CONF"
     fi
 done
 IFS="$OLD_IFS"
+if [ ! -s "$ALLOW_CONF" ]; then
+    echo "[DBSentinel Nginx] ERROR: ALLOWED_NETWORKS resolved to an empty allowlist." >&2
+    exit 1
+fi
 printf 'deny all;\n' >> "$ALLOW_CONF"
 
 # 2. Generate HTTP or HTTPS reverse-proxy server configuration

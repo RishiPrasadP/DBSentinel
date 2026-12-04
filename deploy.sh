@@ -125,6 +125,13 @@ main() {
         log_error "  cp .env.example .env && chmod 600 .env"
         exit 1
     fi
+    if command -v python3 >/dev/null 2>&1; then
+        local env_mode_bits
+        env_mode_bits="$(python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mode & 0o077)' "$ENV_FILE" 2>/dev/null || echo 0)"
+        if (( env_mode_bits & 7 )); then
+            log_warn ".env is accessible to other system users. Restrict permissions with: chmod 600 .env"
+        fi
+    fi
 
     # 4. Validate required configuration values (never print secrets)
     local app_env env_mode host port http_port allowed_nets backend_url https_enabled
@@ -223,10 +230,27 @@ PY
             log_error "See DEPLOYMENT.md (Section 7) for internal CA or self-signed LAN certificate setup."
             exit 1
         fi
+        if command -v python3 >/dev/null 2>&1; then
+            local key_mode_bits
+            key_mode_bits="$(python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mode & 0o077)' "$key_file" 2>/dev/null || echo 0)"
+            if (( key_mode_bits & 7 )); then
+                log_error "TLS private key ${key_file} has insecure world-accessible permissions. Fix with: chmod 600 ${key_file}"
+                exit 1
+            elif (( key_mode_bits != 0 )); then
+                log_warn "TLS private key ${key_file} has group permissions; recommend: chmod 600 ${key_file}"
+            fi
+        fi
         if command -v openssl >/dev/null 2>&1; then
             if ! openssl x509 -in "$cert_file" -noout >/dev/null 2>&1; then
                 log_error "Invalid X.509 certificate at ${cert_file}."
                 exit 1
+            fi
+            if ! openssl x509 -checkend 0 -noout -in "$cert_file" >/dev/null 2>&1; then
+                log_error "TLS certificate at ${cert_file} is expired. Renew or replace it before deploying."
+                exit 1
+            fi
+            if ! openssl x509 -checkend 2592000 -noout -in "$cert_file" >/dev/null 2>&1; then
+                log_warn "TLS certificate at ${cert_file} will expire within 30 days."
             fi
             if ! openssl pkey -in "$key_file" -noout >/dev/null 2>&1; then
                 log_error "Invalid or encrypted private key at ${key_file} (Nginx requires an unencrypted PEM key with restricted file permissions)."
