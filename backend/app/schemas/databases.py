@@ -9,15 +9,15 @@ from typing import Optional, List, Dict, Any
 class DatabaseCreateRequest(BaseModel):
     name: Optional[str] = None
     display_name: Optional[str] = None
-    engine: str = Field(..., description="PostgreSQL, MySQL, MariaDB, MongoDB, or SQL Server")
+    engine: str = Field(default="auto", description="PostgreSQL, MySQL, MariaDB, MongoDB, SQL Server, or auto")
     version: Optional[str] = "Latest"
     environment: str = "Production"
     description: Optional[str] = None
     tags: Optional[List[str]] = []
     host: str = "localhost"
-    port: int = 5432
-    database_name: str = "postgres"
-    username: str = "postgres"
+    port: Optional[int] = None
+    database_name: str = ""
+    username: str = ""
     password: Optional[str] = ""
     ssl_enabled: Optional[bool] = False
     ssl_mode: Optional[str] = "prefer"
@@ -65,6 +65,7 @@ class DatabaseResponse(BaseModel):
     username: str = "postgres"
     ssl_enabled: Optional[bool] = False
     ssl_mode: Optional[str] = None
+    has_connection_uri: bool = False
     monitoring_config: Dict[str, Any] = {}
     collection_interval_seconds: int = 5
     monitoring_status: str = "PENDING"
@@ -117,11 +118,11 @@ class PermissionCheckItem(BaseModel):
 
 
 class ConnectionTestRequest(BaseModel):
-    engine: str
+    engine: str = "auto"
     host: str = "127.0.0.1"
-    port: int = 5432
-    database_name: str = "postgres"
-    username: str = "postgres"
+    port: Optional[int] = None
+    database_name: str = ""
+    username: str = ""
     password: Optional[str] = ""
     ssl_enabled: Optional[bool] = False
     ssl_mode: Optional[str] = "prefer"
@@ -138,3 +139,24 @@ class ConnectionTestResponse(BaseModel):
     steps: List[Any] = []
     permissions: List[Any] = []
     error: Optional[str] = None
+
+
+class EngineDetectRequest(BaseModel):
+    host: Optional[str] = "localhost"
+    port: Optional[int] = None
+    connection_uri: Optional[str] = None
+    engine_hint: Optional[str] = None
+    timeout_seconds: int = Field(default=3, ge=1, le=15)
+
+
+class EngineDetectResponse(BaseModel):
+    detected: bool
+    engine: Optional[str] = None
+    detection_method: str
+    host: Optional[str] = None
+    port: Optional[int] = None
+    database_name: Optional[str] = None
+    username: Optional[str] = None
+    ssl_enabled: bool = False
+    auth_source: Optional[str] = None
+    details: str

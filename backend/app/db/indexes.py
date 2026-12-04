@@ -84,6 +84,16 @@ async def init_indexes_and_bootstrap():
         notifs = mongo_manager.get_collection("notifications")
         await notifs.create_index([("user_id", 1), ("read", 1)])
 
+        # 15. discovered_databases, explorer_snapshots & explorer_change_events
+        disc = mongo_manager.get_collection("discovered_databases")
+        await disc.create_index([("owner_id", 1), ("connection_id", 1)], unique=True)
+
+        snaps = mongo_manager.get_collection("explorer_snapshots")
+        await snaps.create_index([("owner_id", 1), ("connection_id", 1), ("captured_at", -1)])
+
+        chg = mongo_manager.get_collection("explorer_change_events")
+        await chg.create_index([("owner_id", 1), ("connection_id", 1), ("timestamp", -1)])
+
         logger.info("MongoDB collections and indexes initialized successfully.")
     except Exception as e:
         logger.warning("Index initialization notice: %s", e)

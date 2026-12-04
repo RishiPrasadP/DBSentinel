@@ -508,6 +508,13 @@ export const DatabasesPage: React.FC = () => {
                 <span>Remove</span>
               </button>
               <Link
+                to={`/explorer/${selectedDb.id}`}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors flex items-center gap-1 shadow-xs"
+              >
+                <span className="material-symbols-outlined text-[15px]">explore</span>
+                <span>Explore</span>
+              </Link>
+              <Link
                 to={`/databases/${selectedDb.id}`}
                 className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors flex items-center gap-1 shadow-xs"
               >

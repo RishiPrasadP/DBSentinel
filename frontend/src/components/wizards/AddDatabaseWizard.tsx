@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useToast } from '@/context/ToastContext';
 import { apiClient, ApiError } from '@/services/api/apiClient';
+import { explorerApi } from '@/services/api/explorerApi';
 import { mapServerResponse, mapDatabaseResponse } from '@/utils/mappers';
 import { ServerNode } from '@/types';
 import {
@@ -242,6 +243,8 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
   }, [isOpen]);
 
   // --- Step 2: Connection ---
+  const [connectionUri, setConnectionUri] = useState('');
+  const [detectingEngine, setDetectingEngine] = useState(false);
   const [host, setHost] = useState('');
   const [port, setPort] = useState<string>('5432');
   const [databaseName, setDatabaseName] = useState('');
@@ -310,24 +313,26 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     }
 
     if (targetStep === 2) {
-      if (!host.trim()) {
-        nextErrors.host = 'Hostname or IP address is required.';
-      }
-      const parsedPort = Number(port);
-      if (!port.trim() || Number.isNaN(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
-        nextErrors.port = 'Valid TCP port (1–65535) is required.';
-      }
-      if (!databaseName.trim()) {
-        nextErrors.databaseName =
-          engine === 'MongoDB'
-            ? 'Target database name is required.'
-            : 'Database name is required.';
-      }
-      if (!username.trim()) {
-        nextErrors.username = 'Monitoring username is required.';
-      }
-      if (!password.trim()) {
-        nextErrors.password = 'Monitoring password is required.';
+      if (!connectionUri.trim()) {
+        if (!host.trim()) {
+          nextErrors.host = 'Hostname, IP address, or Connection URI is required.';
+        }
+        const parsedPort = Number(port);
+        if (!port.trim() || Number.isNaN(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+          nextErrors.port = 'Valid TCP port (1–65535) is required.';
+        }
+        if (!databaseName.trim()) {
+          nextErrors.databaseName =
+            engine === 'MongoDB'
+              ? 'Target database name is required (e.g. admin).'
+              : 'Database name is required.';
+        }
+        if (engine !== 'MongoDB' && !username.trim()) {
+          nextErrors.username = 'Monitoring username is required.';
+        }
+        if (engine !== 'MongoDB' && !password.trim()) {
+          nextErrors.password = 'Monitoring password is required.';
+        }
       }
       const timeoutNum = Number(connectionTimeout);
       if (Number.isNaN(timeoutNum) || timeoutNum < 1 || timeoutNum > 60) {
@@ -357,6 +362,51 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     setStep((prev) => Math.max(1, prev - 1));
   };
 
+  const handleDetectEngine = async () => {
+    setDetectingEngine(true);
+    try {
+      const res = await explorerApi.detectEngine({
+        host: host.trim() || 'localhost',
+        port: port ? Number(port) : undefined,
+        connection_uri: connectionUri.trim() || undefined,
+        engine_hint: engine.toLowerCase().replace(/\s+/g, ''),
+      });
+      const det = res.data;
+      const engineMap: Record<string, DatabaseEngine> = {
+        postgresql: 'PostgreSQL',
+        mysql: 'MySQL',
+        mariadb: 'MariaDB',
+        mongodb: 'MongoDB',
+        sqlserver: 'SQL Server',
+      };
+      if (det.engine && engineMap[det.engine.toLowerCase()]) {
+        const mappedEngine = engineMap[det.engine.toLowerCase()];
+        setEngine(mappedEngine);
+        setVersion(ENGINE_CONFIGS[mappedEngine].versions[0]);
+      }
+      if (det.host) setHost(det.host);
+      if (det.port) setPort(String(det.port));
+      if (det.database_name && !databaseName.trim()) setDatabaseName(det.database_name);
+      if (det.username && !username.trim()) setUsername(det.username);
+      if (det.auth_source) setMongoAuthDb(det.auth_source);
+      if (det.ssl_enabled) setSslMode('require');
+      setErrors({});
+      addToast(
+        det.detected ? 'Engine Auto-Detected' : 'Detection Notice',
+        det.details,
+        det.detected ? 'success' : 'warning'
+      );
+    } catch (err) {
+      addToast(
+        'Engine Detection Failed',
+        err instanceof ApiError ? err.detail : 'Unable to probe target endpoint.',
+        'error'
+      );
+    } finally {
+      setDetectingEngine(false);
+    }
+  };
+
   const handleRunConnectionTest = async () => {
     if (!validateStep(2)) {
       setStep(2);
@@ -369,11 +419,12 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
     try {
       const res = await apiClient.post<any>('/databases/test-connection', {
         engine: engine.toLowerCase().replace(/\s+/g, ''),
-        host: host.trim(),
-        port: Number(port),
+        host: host.trim() || 'localhost',
+        port: Number(port) || ENGINE_CONFIGS[engine].defaultPort,
         database_name: databaseName.trim(),
         username: username.trim(),
         password,
+        connection_uri: connectionUri.trim() || undefined,
         ssl_enabled: !sslMode.toLowerCase().includes('disable'),
         ssl_mode: sslMode,
         timeout_seconds: Number(connectionTimeout) || 5,
@@ -484,11 +535,12 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         environment,
         description: description.trim() || undefined,
         tags,
-        host: host.trim(),
+        host: host.trim() || 'localhost',
         port: parsedPort,
         database_name: databaseName.trim(),
         username: username.trim(),
         password,
+        connection_uri: connectionUri.trim() || undefined,
         ssl_enabled: !sslMode.toLowerCase().includes('disable'),
         ssl_mode: sslMode,
         server_id: serverId || undefined,
@@ -699,9 +751,37 @@ export const AddDatabaseWizard: React.FC<AddDatabaseWizardProps> = ({
         {step === 2 && (
           <WizardStep
             title={`${engine} Connection Configuration`}
-            description="Credentials are encrypted immediately via AES encryption and never logged in plaintext."
+            description="Credentials and connection URIs are encrypted immediately at rest and never exposed in API responses."
             badge={<StatusIndicator tone="info" label={engine} size="sm" />}
           >
+            {/* Optional Connection URI + Auto-Detect Engine */}
+            <div className="p-3.5 rounded-xl bg-theme-base border border-theme-border space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-theme-text">
+                  Connection URI (Optional) &amp; Engine Auto-Detection
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleDetectEngine()}
+                  disabled={detectingEngine}
+                  className="px-2.5 py-1 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[14px]">radar</span>
+                  <span>{detectingEngine ? 'Detecting...' : 'Auto-Detect Engine'}</span>
+                </button>
+              </div>
+              <input
+                type="password"
+                value={connectionUri}
+                onChange={(e) => setConnectionUri(e.target.value)}
+                placeholder="e.g. mongodb://localhost:27017/mydb or postgresql://user:pass@127.0.0.1:5432/appdb"
+                className="w-full h-9 px-3 rounded-lg bg-theme-card border border-theme-border text-xs font-mono text-theme-text focus:outline-none focus:border-blue-500"
+              />
+              <p className="text-[11px] text-theme-muted">
+                Paste a URI or enter localhost / IP below and click Auto-Detect Engine to populate host, port, and engine automatically.
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <FormField
                 label="Hostname or IP Address"

@@ -130,3 +130,76 @@ class BaseDatabaseAdapter(ABC):
     ) -> List[Dict[str, Any]]:
         """Perform engine-specific security posture evaluation."""
         pass
+
+    async def discover_databases(self, conn_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Discover all databases accessible to the configured account."""
+        raise NotImplementedError("Database discovery is not implemented for this engine.")
+
+    async def get_database_overview(self, conn_cfg: Dict[str, Any], database_name: str) -> Dict[str, Any]:
+        """Retrieve overview statistics for a specific discovered database."""
+        raise NotImplementedError("Database overview is not implemented for this engine.")
+
+    async def list_objects(
+        self, conn_cfg: Dict[str, Any], database_name: str, schema_name: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """List tables, views, schemas, or collections inside a database."""
+        raise NotImplementedError("Object exploration is not implemented for this engine.")
+
+    async def introspect_schema(
+        self,
+        conn_cfg: Dict[str, Any],
+        database_name: str,
+        object_name: str,
+        schema_name: Optional[str] = None,
+        sample_size: int = 100,
+    ) -> Dict[str, Any]:
+        """Inspect columns, inferred document fields, validation rules, constraints, and relationships."""
+        raise NotImplementedError("Schema introspection is not implemented for this engine.")
+
+    async def list_indexes(
+        self,
+        conn_cfg: Dict[str, Any],
+        database_name: str,
+        object_name: str,
+        schema_name: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List indexes defined on a table or collection."""
+        raise NotImplementedError("Index inspection is not implemented for this engine.")
+
+    async def fetch_records(
+        self,
+        conn_cfg: Dict[str, Any],
+        database_name: str,
+        object_name: str,
+        schema_name: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 25,
+        search: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_dir: str = "asc",
+        filter_field: Optional[str] = None,
+        filter_value: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Retrieve paginated read-only records or documents with safe filtering and sorting."""
+        raise NotImplementedError("Record exploration is not implemented for this engine.")
+
+    async def fetch_record_detail(
+        self,
+        conn_cfg: Dict[str, Any],
+        database_name: str,
+        object_name: str,
+        record_id: str,
+        schema_name: Optional[str] = None,
+        pk_column: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Retrieve a complete single document or row record by identifier."""
+        raise NotImplementedError("Record detail lookup is not implemented for this engine.")
+
+    async def collect_change_events(
+        self,
+        conn_cfg: Dict[str, Any],
+        database_name: Optional[str] = None,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Inspect native change streams, profiler/audit events, or write-activity metrics."""
+        raise NotImplementedError("Native change monitoring is not implemented for this engine.")

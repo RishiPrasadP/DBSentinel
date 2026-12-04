@@ -14,6 +14,7 @@ import { AlertsPage } from '@/pages/alerts/AlertsPage';
 import { ServersPage } from '@/pages/infrastructure/ServersPage';
 import { DatabasesPage } from '@/pages/infrastructure/DatabasesPage';
 import { DatabaseDetailsPage } from '@/pages/infrastructure/DatabaseDetailsPage';
+import { DatabaseExplorerPage } from '@/pages/infrastructure/DatabaseExplorerPage';
 import { AgentsPage } from '@/pages/infrastructure/AgentsPage';
 import { DatabaseUsersPage } from '@/pages/database-management/DatabaseUsersPage';
 import { RolesPermissionsPage } from '@/pages/database-management/RolesPermissionsPage';
@@ -80,6 +81,14 @@ export const router = createBrowserRouter([
       {
         path: 'databases/:id',
         element: <DatabaseDetailsPage />,
+      },
+      {
+        path: 'explorer',
+        element: <DatabaseExplorerPage />,
+      },
+      {
+        path: 'explorer/:connectionId',
+        element: <DatabaseExplorerPage />,
       },
       {
         path: 'monitoring-agents',

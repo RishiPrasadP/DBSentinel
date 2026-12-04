@@ -23,6 +23,7 @@ export const navSections: NavSection[] = [
     items: [
       { id: 'servers', label: 'Servers', path: '/servers', icon: 'dns' },
       { id: 'databases', label: 'Databases', path: '/databases', icon: 'database' },
+      { id: 'explorer', label: 'Database Explorer', path: '/explorer', icon: 'explore' },
       { id: 'monitoring-agents', label: 'Monitoring Agents', path: '/monitoring-agents', icon: 'memory' },
     ],
   },

@@ -10,6 +10,8 @@ from backend.app.schemas.databases import (
     DatabaseUpdateRequest,
     DatabaseMetricsPushRequest,
     DatabaseResponse,
+    EngineDetectRequest,
+    EngineDetectResponse,
     TestConnectionRequest,
 )
 from backend.app.adapters.base import TestConnectionResponse
@@ -93,3 +95,12 @@ async def test_connection(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     return await database_service.test_database_connection(payload)
+
+
+@router.post("/detect-engine", response_model=EngineDetectResponse)
+async def detect_engine(
+    payload: EngineDetectRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Detect database engine from connection URI, wire protocol probe, or port heuristics."""
+    return await database_service.detect_engine(payload)

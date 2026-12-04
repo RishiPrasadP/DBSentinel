@@ -2,6 +2,7 @@
 Database Management Service for DBSentinel.
 Multi-user isolated CRUD, credential encryption, real connection tests, and explicit metric ingestion.
 """
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
@@ -14,11 +15,18 @@ from backend.app.adapters.mysql import MySQLAdapter
 from backend.app.adapters.mongodb import MongoTargetAdapter
 from backend.app.adapters.sqlserver import SQLServerAdapter
 from backend.app.adapters.base import TestConnectionResponse
+from backend.app.services.connection_resolver import (
+    detect_engine_sync,
+    normalize_engine,
+    resolve_request_connection,
+)
 from backend.app.schemas.databases import (
     DatabaseCreateRequest,
     DatabaseUpdateRequest,
     DatabaseResponse,
     DatabaseMetricsPushRequest,
+    EngineDetectRequest,
+    EngineDetectResponse,
     TestConnectionRequest,
 )
 
@@ -71,21 +79,22 @@ class DatabaseService:
         db = get_database()
         databases_col = db.get_collection("databases")
 
-        effective_name = (payload.display_name or payload.name or payload.database_name).strip()
+        resolved = resolve_request_connection(payload)
+        effective_name = (payload.display_name or payload.name or resolved["database_name"] or resolved["host"]).strip()
         existing = await databases_col.find_one(
             {
                 "owner_id": owner_id,
                 "name": effective_name,
-                "host": payload.host,
-                "port": payload.port,
+                "host": resolved["host"],
+                "port": resolved["port"],
             }
         )
         if existing:
             raise EntityAlreadyExistsException(
-                f"Database '{effective_name}' at {payload.host}:{payload.port} is already registered in your workspace"
+                f"Database '{effective_name}' at {resolved['host']}:{resolved['port']} is already registered in your workspace"
             )
 
-        server_hostname = payload.host
+        server_hostname = resolved["host"]
         if payload.server_id:
             servers_col = db.get_collection("servers")
             srv_doc = await servers_col.find_one(
@@ -100,11 +109,14 @@ class DatabaseService:
                 raise EntityNotFoundException(
                     f"Associated server '{payload.server_id}' not found in your workspace"
                 )
-            server_hostname = srv_doc.get("hostname") or payload.host
+            server_hostname = srv_doc.get("hostname") or resolved["host"]
 
         db_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
-        encrypted_pw = encrypt_credential(payload.password) if payload.password else None
+        encrypted_pw = encrypt_credential(resolved["password"]) if resolved["password"] else None
+        encrypted_uri = (
+            encrypt_credential(resolved["connection_uri"]) if resolved["connection_uri"] else None
+        )
 
         doc = {
             "_id": db_id,
@@ -113,18 +125,21 @@ class DatabaseService:
             "user_id": owner_id,
             "name": effective_name,
             "display_name": effective_name,
-            "engine": payload.engine.lower(),
+            "engine": normalize_engine(resolved["engine"]),
             "version": payload.version,
             "description": payload.description,
             "server_id": payload.server_id,
             "server_hostname": server_hostname,
-            "host": payload.host,
-            "port": payload.port,
-            "database_name": payload.database_name,
-            "username": payload.username,
+            "host": resolved["host"],
+            "port": resolved["port"],
+            "database_name": resolved["database_name"],
+            "username": resolved["username"],
+            "auth_source": resolved.get("auth_source"),
             "encrypted_password": encrypted_pw,
-            "ssl_enabled": payload.ssl_enabled,
-            "ssl_mode": payload.ssl_mode,
+            "encrypted_connection_uri": encrypted_uri,
+            "has_connection_uri": bool(encrypted_uri),
+            "ssl_enabled": resolved["ssl_enabled"],
+            "ssl_mode": resolved["ssl_mode"],
             "environment": payload.environment,
             "monitoring_config": payload.monitoring_config or {},
             "collection_interval_seconds": payload.collection_interval_seconds or 5,
@@ -266,16 +281,31 @@ class DatabaseService:
     async def test_database_connection(
         self, payload: TestConnectionRequest
     ) -> TestConnectionResponse:
-        adapter = self.get_adapter(payload.engine)
+        resolved = resolve_request_connection(payload)
+        adapter = self.get_adapter(resolved["engine"])
         return await adapter.test_connection(
+            host=resolved["host"],
+            port=resolved["port"],
+            database=resolved["database_name"],
+            username=resolved["username"],
+            password=resolved["password"],
+            ssl_enabled=resolved["ssl_enabled"],
+            ssl_mode=resolved["ssl_mode"],
+            timeout_seconds=resolved["timeout_seconds"],
+            connection_uri=resolved.get("connection_uri"),
+            auth_source=resolved.get("auth_source"),
+        )
+
+    async def detect_engine(self, payload: EngineDetectRequest) -> EngineDetectResponse:
+        res = await asyncio.to_thread(
+            detect_engine_sync,
             host=payload.host,
             port=payload.port,
-            database=payload.database_name,
-            username=payload.username,
-            password=payload.password,
-            ssl_enabled=payload.ssl_enabled,
+            connection_uri=payload.connection_uri,
+            engine_hint=payload.engine_hint,
             timeout_seconds=payload.timeout_seconds,
         )
+        return EngineDetectResponse(**res)
 
     def _to_db_response(self, doc: Dict[str, Any]) -> DatabaseResponse:
         d_id = str(doc.get("id") or doc.get("_id"))
@@ -306,6 +336,7 @@ class DatabaseService:
             username=doc.get("username", ""),
             ssl_enabled=doc.get("ssl_enabled", False),
             ssl_mode=doc.get("ssl_mode"),
+            has_connection_uri=bool(doc.get("has_connection_uri") or doc.get("encrypted_connection_uri")),
             environment=doc.get("environment", "Production"),
             monitoring_config=doc.get("monitoring_config", {}),
             collection_interval_seconds=doc.get("collection_interval_seconds", 5),

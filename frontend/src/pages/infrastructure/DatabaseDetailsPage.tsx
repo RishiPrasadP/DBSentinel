@@ -210,6 +210,13 @@ export const DatabaseDetailsPage: React.FC = () => {
 
         {/* Action Toolbar */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            to={`/explorer/${db.id}`}
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-colors flex items-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[16px]">explore</span>
+            <span>Open Explorer</span>
+          </Link>
           <button
             type="button"
             onClick={togglePauseMonitoring}

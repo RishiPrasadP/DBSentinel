@@ -14,6 +14,7 @@ from backend.app.api.v1.endpoints import (
     security,
     administration,
     reports,
+    explorer,
 )
 
 api_v1_router = APIRouter()
@@ -27,3 +28,4 @@ api_v1_router.include_router(alerts.router, prefix="/alerts", tags=["Alerts & In
 api_v1_router.include_router(security.router, prefix="/security", tags=["Database Security & Posture"])
 api_v1_router.include_router(administration.router, prefix="/admin", tags=["Database Administration"])
 api_v1_router.include_router(reports.router, prefix="/reports", tags=["Reports & Compliance"])
+api_v1_router.include_router(explorer.router, prefix="/explorer", tags=["Database Discovery & Explorer"])
