@@ -1,19 +1,68 @@
 import logging
-import time
+import uuid
+from datetime import datetime, timezone
 from backend.app.db.mongo import mongo_manager
 from backend.app.core.config import settings
 from backend.app.core.security import hash_password
 
 logger = logging.getLogger("dbsentinel.db")
 
+
+async def _bootstrap_initial_superadmin(users_col) -> None:
+    """
+    Create initial Super Admin only if explicitly provided via environment variables
+    and no superadmin account exists yet. Never hardcodes credentials.
+    """
+    admin_email = (settings.FIRST_SUPERADMIN_EMAIL or "").strip().lower()
+    admin_password = settings.FIRST_SUPERADMIN_PASSWORD or ""
+    admin_name = (settings.FIRST_SUPERADMIN_NAME or "Initial Administrator").strip()
+
+    if not admin_email or not admin_password:
+        existing_count = await users_col.count_documents({})
+        if existing_count == 0:
+            logger.info(
+                "No users exist yet. Run 'python3 -m backend.app.cli bootstrap-admin' to create the initial Super Admin."
+            )
+        return
+
+    if admin_password.startswith("CHANGE_ME") or len(admin_password) < 8:
+        logger.warning("FIRST_SUPERADMIN_PASSWORD rejected (placeholder or shorter than 8 characters).")
+        return
+
+    existing_admin = await users_col.find_one({"email": admin_email})
+    if existing_admin:
+        return
+
+    now = datetime.now(timezone.utc)
+    admin_id = f"usr_{uuid.uuid4().hex[:12]}"
+    await users_col.insert_one(
+        {
+            "_id": admin_id,
+            "id": admin_id,
+            "email": admin_email,
+            "full_name": admin_name,
+            "organization_id": "org_default",
+            "organization_name": "Default Organization",
+            "hashed_password": hash_password(admin_password),
+            "role": "superadmin",
+            "is_active": True,
+            "is_verified": True,
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
+    logger.info("Bootstrapped initial Super Admin account for configured administrator email.")
+
+
 async def init_indexes_and_bootstrap():
-    """Create indexes for all collections and bootstrap default admin if collection is empty."""
+    """Create indexes for all collections and bootstrap initial admin only when explicitly configured."""
     try:
         # 1. users
         users = mongo_manager.get_collection("users")
         await users.create_index("email", unique=True)
         await users.create_index("organization_id")
         await users.create_index("role")
+        await _bootstrap_initial_superadmin(users)
 
         # 2. organizations
         orgs = mongo_manager.get_collection("organizations")

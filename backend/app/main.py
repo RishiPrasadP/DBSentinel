@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.app.core.config import settings
+from backend.app.core.security import decode_token
 from backend.app.core.exceptions import (
     DBSentinelException,
     EntityNotFoundException,
@@ -24,7 +25,7 @@ from backend.app.api.v1.router import api_v1_router
 from backend.app.realtime.websocket import ws_manager
 
 logging.basicConfig(
-    level=logging.INFO if settings.ENV != "production" else logging.WARNING,
+    level=logging.INFO if not settings.is_production else logging.WARNING,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("dbsentinel")
@@ -49,15 +50,16 @@ app = FastAPI(
     description="Enterprise Database Monitoring, Administration and Security Platform",
     version="2.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.api_docs_enabled else None,
+    redoc_url="/redoc" if settings.api_docs_enabled else None,
+    openapi_url="/openapi.json" if settings.api_docs_enabled else None,
 )
 
 # CORS Configuration
 origins = settings.FRONTEND_ORIGINS_LIST
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins if origins else ["*"],
+    allow_origins=origins if origins else [],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -115,6 +117,19 @@ async def health_check():
 @app.websocket("/ws")
 @app.websocket("/api/v1/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    auth_header = websocket.headers.get("authorization") or ""
+    token = websocket.query_params.get("token") or (
+        auth_header[7:] if auth_header.startswith("Bearer ") else None
+    )
+    if not token:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    try:
+        decode_token(token, expected_scope="access")
+    except Exception:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await ws_manager.connect(websocket)
     try:
         while True:

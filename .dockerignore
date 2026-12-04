@@ -1,0 +1,52 @@
+# Git and metadata
+.git
+.gitignore
+*.md
+
+# Environment and secrets (never bake into images)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+secrets/
+*.secret
+
+# Certificates and private keys (mounted read-only at runtime)
+certs/
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+# Local persistent data, logs, and dumps
+data/
+logs/
+backups/
+dump/
+*.log
+*.dump
+*.sql
+*.archive
+
+# Dependencies and build artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+build/
+coverage/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+venv/
+.venv/
+
+# OS and IDE files
+.DS_Store
+.vscode/
+.idea/

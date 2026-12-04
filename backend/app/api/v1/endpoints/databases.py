@@ -75,7 +75,7 @@ async def push_database_metrics(
 @router.post("/{database_id}/disconnect", response_model=DatabaseResponse)
 async def disconnect_database(
     database_id: str,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
 ):
     return await database_service.disconnect_database(database_id, owner_id=_owner(current_user))
 
@@ -92,7 +92,7 @@ async def delete_database(
 @router.post("/test-connection", response_model=TestConnectionResponse)
 async def test_connection(
     payload: TestConnectionRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
 ):
     return await database_service.test_database_connection(payload)
 
@@ -100,7 +100,7 @@ async def test_connection(
 @router.post("/detect-engine", response_model=EngineDetectResponse)
 async def detect_engine(
     payload: EngineDetectRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
 ):
     """Detect database engine from connection URI, wire protocol probe, or port heuristics."""
     return await database_service.detect_engine(payload)

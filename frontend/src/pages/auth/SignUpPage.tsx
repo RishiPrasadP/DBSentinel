@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
+import { apiClient } from '@/services/api/apiClient';
 
 export const SignUpPage: React.FC = () => {
   const navigate = useNavigate();
@@ -19,7 +20,25 @@ export const SignUpPage: React.FC = () => {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [allowPublicRegistration, setAllowPublicRegistration] = useState<boolean | null>(null);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<{ allow_public_registration?: boolean }>('/auth/config')
+      .then((res) => {
+        if (active) {
+          setAllowPublicRegistration(Boolean(res.data?.allow_public_registration));
+        }
+      })
+      .catch(() => {
+        if (active) setAllowPublicRegistration(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,6 +188,22 @@ export const SignUpPage: React.FC = () => {
                 Register your administrative operator credentials to access cluster monitoring
               </p>
             </div>
+
+            {/* Registration disabled banner for private organization deployments */}
+            {allowPublicRegistration === false && (
+              <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs space-y-2">
+                <div className="flex items-center gap-2 font-bold">
+                  <span className="material-symbols-outlined text-[18px]">lock</span>
+                  <span>Self-Registration Disabled</span>
+                </div>
+                <p>
+                  Public account registration is disabled in this organization deployment. Please sign in with credentials provisioned by your administrator.
+                </p>
+                <Link to="/login" className="inline-block font-bold text-blue-500 hover:underline">
+                  Return to Sign In
+                </Link>
+              </div>
+            )}
 
             {/* Error banner */}
             {errorMessage && (
@@ -338,7 +373,7 @@ export const SignUpPage: React.FC = () => {
               {/* Submit CTA with gradient */}
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={isLoading || allowPublicRegistration === false}
                 className="w-full mt-2 py-3 px-4 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isLoading ? (

@@ -6,6 +6,9 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 
+from backend.app.core.config import settings
+settings.ALLOW_PUBLIC_REGISTRATION = True
+
 from backend.app.main import app
 from backend.app.db.mongo import mongo_manager
 from backend.app.db.indexes import init_indexes_and_bootstrap

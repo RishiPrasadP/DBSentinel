@@ -5,6 +5,8 @@ Registration, login, refresh token, forgot/reset password, and current authentic
 from typing import Dict, Any
 from fastapi import APIRouter, Depends, status
 
+from backend.app.core.config import settings
+from backend.app.core.exceptions import AuthorizationException
 from backend.app.schemas.auth import (
     UserRegisterRequest,
     UserLoginRequest,
@@ -20,8 +22,20 @@ from backend.app.core.dependencies import get_current_user
 router = APIRouter()
 
 
+@router.get("/config")
+async def get_auth_config() -> Dict[str, Any]:
+    """Return non-sensitive authentication policy flags for the console UI."""
+    return {
+        "allow_public_registration": bool(settings.ALLOW_PUBLIC_REGISTRATION),
+    }
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: UserRegisterRequest):
+    if not settings.ALLOW_PUBLIC_REGISTRATION:
+        raise AuthorizationException(
+            "Public self-registration is disabled for this organization deployment. Contact your administrator."
+        )
     return await auth_service.register_user(payload)
 
 

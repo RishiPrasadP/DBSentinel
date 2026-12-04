@@ -5,6 +5,7 @@ database discovery, schema/constraint/FK/index introspection, paginated row insp
 and native telemetry / capability auditing.
 """
 import logging
+import os
 import socket
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -20,6 +21,7 @@ from backend.app.adapters.base import (
     PermissionAuditItem,
     TestConnectionResponse,
 )
+from backend.app.core.config import settings
 from backend.app.core.exceptions import DBSentinelException, TargetConnectionException
 from backend.app.services.connection_resolver import classify_connection_error, to_json_safe
 
@@ -37,20 +39,29 @@ class PostgreSQLAdapter(BaseDatabaseAdapter):
         password = conn_cfg.get("password") or ""
         timeout = int(conn_cfg.get("timeout_seconds") or 5)
         ssl_enabled = bool(conn_cfg.get("ssl_enabled", False))
-        ssl_mode = conn_cfg.get("ssl_mode") or ("require" if ssl_enabled else "prefer")
+        ca_file = (conn_cfg.get("ssl_ca_file") or settings.DB_SSL_CA_FILE or "").strip()
+        has_ca = bool(ca_file and os.path.isfile(ca_file))
+        default_ssl_mode = "verify-full" if has_ca else "require"
+        ssl_mode = conn_cfg.get("ssl_mode") or (default_ssl_mode if ssl_enabled else "prefer")
+        if ssl_enabled and ssl_mode in ("disable", "allow", "prefer"):
+            ssl_mode = default_ssl_mode
 
-        return await psycopg.AsyncConnection.connect(
-            host=host,
-            port=port,
-            dbname=dbname,
-            user=username,
-            password=password,
-            sslmode=ssl_mode if ssl_enabled else "prefer",
-            connect_timeout=timeout,
-            options="-c default_transaction_read_only=on -c statement_timeout=5000",
-            row_factory=dict_row,
-            autocommit=True,
-        )
+        connect_kwargs: Dict[str, Any] = {
+            "host": host,
+            "port": port,
+            "dbname": dbname,
+            "user": username,
+            "password": password,
+            "sslmode": ssl_mode if ssl_enabled else "prefer",
+            "connect_timeout": timeout,
+            "options": "-c default_transaction_read_only=on -c statement_timeout=5000",
+            "row_factory": dict_row,
+            "autocommit": True,
+        }
+        if ssl_enabled and has_ca:
+            connect_kwargs["sslrootcert"] = ca_file
+
+        return await psycopg.AsyncConnection.connect(**connect_kwargs)
 
     async def test_connection(
         self,

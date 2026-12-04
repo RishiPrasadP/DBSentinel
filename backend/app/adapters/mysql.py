@@ -6,6 +6,7 @@ and native performance_schema / binlog capability reporting.
 """
 import asyncio
 import logging
+import os
 import socket
 import ssl as ssl_lib
 import time
@@ -21,6 +22,7 @@ from backend.app.adapters.base import (
     PermissionAuditItem,
     TestConnectionResponse,
 )
+from backend.app.core.config import settings
 from backend.app.core.exceptions import DBSentinelException, TargetConnectionException
 from backend.app.services.connection_resolver import classify_connection_error, to_json_safe
 
@@ -44,6 +46,7 @@ class MySQLAdapter(BaseDatabaseAdapter):
             db_name = None
         timeout = int(conn_cfg.get("timeout_seconds") or 5)
         ssl_enabled = bool(conn_cfg.get("ssl_enabled", False))
+        ssl_mode = str(conn_cfg.get("ssl_mode") or "verify-full").lower()
 
         kwargs: Dict[str, Any] = {
             "host": host,
@@ -60,9 +63,12 @@ class MySQLAdapter(BaseDatabaseAdapter):
         if db_name:
             kwargs["database"] = db_name
         if ssl_enabled:
-            ctx = ssl_lib.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl_lib.CERT_NONE
+            ca_file = (conn_cfg.get("ssl_ca_file") or settings.DB_SSL_CA_FILE or "").strip()
+            ctx = ssl_lib.create_default_context(
+                cafile=ca_file if ca_file and os.path.isfile(ca_file) else None
+            )
+            ctx.verify_mode = ssl_lib.CERT_REQUIRED
+            ctx.check_hostname = ssl_mode != "verify-ca"
             kwargs["ssl"] = ctx
 
         conn = pymysql.connect(**kwargs)

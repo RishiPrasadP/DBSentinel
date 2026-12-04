@@ -67,7 +67,7 @@ async def server_heartbeat(
 @router.post("/{server_id}/disconnect", response_model=ServerResponse)
 async def disconnect_server(
     server_id: str,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Dict[str, Any] = Depends(require_role(["superadmin", "admin", "dba"])),
 ):
     return await server_service.disconnect_collector(server_id, owner_id=_owner(current_user))
 

@@ -4,6 +4,7 @@ Supports real AsyncMongoClient connection diagnostics, credential-scoped databas
 collection/schema/index introspection, paginated document exploration, and native change monitoring.
 """
 import logging
+import os
 import re
 import socket
 import time
@@ -21,6 +22,7 @@ from backend.app.adapters.base import (
     PermissionAuditItem,
     TestConnectionResponse,
 )
+from backend.app.core.config import settings
 from backend.app.core.exceptions import DBSentinelException, TargetConnectionException
 from backend.app.services.connection_resolver import (
     classify_connection_error,
@@ -107,13 +109,18 @@ class MongoTargetAdapter(BaseDatabaseAdapter):
     def _build_client(self, conn_cfg: Dict[str, Any]) -> AsyncMongoClient:
         timeout_ms = int((conn_cfg.get("timeout_seconds") or 5) * 1000)
         uri = conn_cfg.get("connection_uri")
+        ca_file = (conn_cfg.get("ssl_ca_file") or settings.DB_SSL_CA_FILE or "").strip()
+        has_ca = bool(ca_file and os.path.isfile(ca_file))
+
         if uri:
-            return AsyncMongoClient(
-                uri,
-                serverSelectionTimeoutMS=timeout_ms,
-                connectTimeoutMS=timeout_ms,
-                socketTimeoutMS=max(timeout_ms, 8000),
-            )
+            uri_kwargs: Dict[str, Any] = {
+                "serverSelectionTimeoutMS": timeout_ms,
+                "connectTimeoutMS": timeout_ms,
+                "socketTimeoutMS": max(timeout_ms, 8000),
+            }
+            if has_ca and (bool(conn_cfg.get("ssl_enabled", False)) or "tls=true" in uri.lower() or "ssl=true" in uri.lower() or uri.lower().startswith("mongodb+srv://")):
+                uri_kwargs["tlsCAFile"] = ca_file
+            return AsyncMongoClient(uri, **uri_kwargs)
 
         host = conn_cfg.get("host") or "localhost"
         port = int(conn_cfg.get("port") or 27017)
@@ -131,6 +138,8 @@ class MongoTargetAdapter(BaseDatabaseAdapter):
         }
         if ssl_enabled:
             kwargs["tls"] = True
+            if has_ca:
+                kwargs["tlsCAFile"] = ca_file
         if username:
             kwargs["username"] = username
             if password is not None:

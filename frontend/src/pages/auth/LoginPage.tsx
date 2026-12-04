@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { apiClient } from '@/services/api/apiClient';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -16,7 +17,25 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [allowPublicRegistration, setAllowPublicRegistration] = useState(false);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<{ allow_public_registration?: boolean }>('/auth/config')
+      .then((res) => {
+        if (active && res.data) {
+          setAllowPublicRegistration(Boolean(res.data.allow_public_registration));
+        }
+      })
+      .catch(() => {
+        if (active) setAllowPublicRegistration(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (!isInitializing && isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
@@ -211,12 +230,20 @@ export const LoginPage: React.FC = () => {
               </button>
             </form>
 
-            {/* Link to Sign Up */}
+            {/* Link to Sign Up (only shown when explicitly enabled in deployment config) */}
             <div className="mt-6 pt-6 border-t border-theme-border/60 text-center text-xs">
-              <span className="text-theme-muted">New organization or administrator? </span>
-              <Link to="/signup" className="text-blue-500 font-bold hover:underline">
-                Create an Account
-              </Link>
+              {allowPublicRegistration ? (
+                <>
+                  <span className="text-theme-muted">New organization or administrator? </span>
+                  <Link to="/signup" className="text-blue-500 font-bold hover:underline">
+                    Create an Account
+                  </Link>
+                </>
+              ) : (
+                <span className="text-theme-muted">
+                  Private organization deployment — accounts are provisioned by your administrator.
+                </span>
+              )}
             </div>
           </div>
         </div>

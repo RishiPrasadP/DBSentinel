@@ -1,25 +1,52 @@
-#back-end
-
-
-
-#front-end
-
-
-
-
 # Dependencies
 node_modules/
+frontend/node_modules/
 venv/
+.venv/
 .env/
 __pycache__/
+*.py[cod]
+.pytest_cache/
 
 # Environment variables and secrets
 .env
 .env.*
 !.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+secrets/
+*.secret
+
+# Private certificates and keys (never commit TLS private keys or internal CA keys)
+certs/*.key
+certs/*.pem
+certs/*.crt
+certs/*.csr
+certs/*.p12
+certs/*.pfx
+certs/ca/*.key
+certs/ca/*.pem
+certs/ca/*.crt
+*.key
+*.pem
+
+# Logs, database dumps, and local persistent data
+logs/
+*.log
+backups/
+dump/
+data/
+*.dump
+*.sql
+*.archive
+*.db
 
 # Build files
 dist/
+frontend/dist/
 build/
 coverage/
 

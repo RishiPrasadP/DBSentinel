@@ -3,6 +3,7 @@ Secure Connection Resolver, URI Parser, Engine Auto-Detector, and JSON/BSON Seri
 Handles credential decryption strictly scoped by owner_id and prevents secret leakage.
 """
 import base64
+import re
 import socket
 import uuid as uuid_lib
 from datetime import date, datetime
@@ -445,9 +446,14 @@ def infer_type_name(value: Any) -> str:
     return type(value).__name__
 
 
+def _sanitize_error_text(msg: str) -> str:
+    """Strip any embedded credentials from connection URIs in driver exceptions."""
+    return re.sub(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:/@\s]+:)[^@\s]+(@)", r"\1***\2", msg or "")
+
+
 def classify_connection_error(exc: Exception) -> Tuple[str, str]:
     """Map raw driver exceptions into safe status code + user-friendly message (never leaking secrets)."""
-    msg = str(exc)
+    msg = _sanitize_error_text(str(exc))
     lower = msg.lower()
     if any(k in lower for k in ("authentication failed", "auth", "28p01", "28000", "1045", "access denied for user", "bad auth")):
         return "auth_failed", "Database authentication failed: verify username, password, or authSource."

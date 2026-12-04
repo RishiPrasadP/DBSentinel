@@ -11,7 +11,7 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
 
     token = authorization.split(" ")[1]
     try:
-        payload = decode_token(token)
+        payload = decode_token(token, expected_scope="access")
         user_id = payload.get("sub")
         if not user_id:
             raise AuthenticationException("Token missing user subject.")

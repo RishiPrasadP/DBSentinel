@@ -10,7 +10,7 @@ export const SettingsPage: React.FC = () => {
   const { addToast } = useToast();
   const { user } = useAuth();
   const [activeSection, setActiveSection] = useState<'general' | 'organization' | 'security' | 'monitoring'>('general');
-  const [backendUrl, setBackendUrl] = useState('http://127.0.0.1:8000/api/v1');
+  const [backendUrl, setBackendUrl] = useState(import.meta.env.VITE_API_BASE_URL || '/api/v1');
   const [orgName, setOrgName] = useState(user?.organization || '');
   const [timezone, setTimezone] = useState('UTC');
   const [retentionDays, setRetentionDays] = useState('90');
@@ -124,7 +124,7 @@ export const SettingsPage: React.FC = () => {
                   className="w-full max-w-lg p-2.5 rounded-lg bg-theme-base border border-theme-border font-mono text-xs text-theme-text focus:outline-none focus:border-blue-500"
                 />
                 <span className="text-[10px] text-theme-muted block mt-1">
-                  Default: <code className="text-blue-500">http://127.0.0.1:8000/api/v1</code>
+                  Default: <code className="text-blue-500">/api/v1</code> (routed internally through Nginx reverse proxy)
                 </span>
               </div>
 
